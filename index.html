@@ -1,3 +1,179 @@
-<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="apple-mobile-web-app-capable" content="yes"><title>Sudoku</title><style>body{font:16px system-ui;margin:12px;background:#fafafa;color:#222}main{max-width:850px;margin:auto}button,select{font:inherit;padding:9px;border:1px solid #aaa;border-radius:8px;background:white;margin:3px}button.on{background:#245ab0;color:white}.board{position:relative;aspect-ratio:1.12;background:white;margin:12px auto;max-width: min(95vw,78vh)}.grid{position:absolute;inset:12% 14%;display:grid;grid-template:repeat(9,1fr)/repeat(9,1fr);border:2px solid black}.cell{display:flex;align-items:center;justify-content:center;border-right:1px solid #888;border-bottom:1px solid #888;min-width:0;min-height:0;font-size:clamp(14px,4vw,32px);font-weight:600}.edge{position:absolute;display:grid;align-items:center;text-align:center;font-size:clamp(8px,1.5vw,15px);color:#245ab0}.top,.bottom{left:14%;right:14%;height:11%;grid-template-columns:repeat(9,1fr)}.top{top:0}.bottom{bottom:0}.left,.right{top:12%;bottom:12%;width:13%;grid-template-rows:repeat(9,1fr)}.left{left:0}.right{right:0}.edge span{overflow-wrap:anywhere}input{box-sizing:border-box;width:100%;height:100%;min-width:0;border:0;background:transparent;text-align:center;font:inherit;color:#245ab0;padding:0;border-radius:0}input:focus{background:#e3edff;outline:1px solid #245ab0}.edge input{border:1px solid #ccc;height:70%}canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;touch-action:none}#status{font-size:14px}#confirm{padding:10px;background:#eee}h1{font-size:22px}</style><main><h1>Sudoku</h1><select id="games" aria-label="Gespeicherte Sudokus"></select><button id="new">Neues Sudoku</button><div><button id="type" class="on">Eingeben</button><button id="draw">Einkreisen</button><button id="erase">Radieren</button><button id="undo">Rückgängig</button><button id="reset">Neu starten</button><button id="finish" hidden>Originalzahlen übernehmen</button></div><div id="confirm" hidden>Alle Einträge und Markierungen dieses Sudokus löschen? <button id="yes">Ja</button><button id="no">Abbrechen</button></div><div class="board"><div class="edge top" id="top"></div><div class="edge left" id="left"></div><div class="grid" id="grid"></div><div class="edge right" id="right"></div><div class="edge bottom" id="bottom"></div><canvas id="ink"></canvas></div><p id="status"></p></main><script>
-const q=x=>document.getElementById(x), initial='000500000020006004030000000100000000600020050090150820500460009060803010900000200';const fresh=(name,s)=>({name,original:s.split(''),values:s.split(''),notes:Array(18).fill(''),strokes:[]});let db={index:0,games:[fresh('Sudoku 1',initial)]};try{let x=JSON.parse(localStorage.getItem('sudoku-v1'));if(x?.games?.length)db=x}catch{}let g=db.games[db.index],mode='type',editing=false,current=null;const canvas=q('ink'),ctx=canvas.getContext('2d');function save(){try{localStorage.setItem('sudoku-v1',JSON.stringify(db))}catch{q('status').textContent='Lokale Speicherung nicht verfügbar.'}}function menu(){q('games').replaceChildren(...db.games.map((g,i)=>new Option(g.name,i)));q('games').value=db.index}function update(){for(let i=0;i<9;i++){let row=g.values.slice(i*9,i*9+9),col=Array.from({length:9},(_,r)=>g.values[r*9+i]);q('right').children[i].textContent=[...'123456789'].filter(n=>!row.includes(n)).join('');q('top').children[i].textContent=[...'123456789'].filter(n=>!col.includes(n)).join('')}}function field(v,max,fn){let e=document.createElement('input');e.inputMode='numeric';e.maxLength=max;e.value=v;e.onfocus=()=>e.select();e.oninput=()=>{e.value=e.value.replace(/[^1-9]/g,'').slice(0,max);fn(e.value)};return e}function build(){for(let id of ['grid','top','bottom','left','right'])q(id).replaceChildren();for(let i=0;i<81;i++){let c=document.createElement('div');c.className='cell';if(i%9===2||i%9===5)c.style.borderRight='2px solid black';if([2,5].includes(Math.floor(i/9)))c.style.borderBottom='2px solid black';if(!editing&&g.original[i]!=='0')c.textContent=g.original[i];else c.append(field(g.values[i]==='0'?'':g.values[i],1,v=>{g.values[i]=v||'0';update();save()}));q('grid').append(c)}for(let i=0;i<9;i++){for(let id of ['top','right'])q(id).append(document.createElement('span'));['left','bottom'].forEach((id,j)=>q(id).append(field(g.notes[j*9+i],5,v=>{g.notes[j*9+i]=v;save()})))}update();redraw()}function redraw(){let w=canvas.clientWidth,h=canvas.clientHeight,d=devicePixelRatio||1;canvas.width=w*d;canvas.height=h*d;ctx.setTransform(d,0,0,d,0,0);ctx.strokeStyle='#d22';ctx.lineWidth=2.5;ctx.lineCap='round';ctx.lineJoin='round';for(let s of g.strokes){if(!s.length)continue;ctx.beginPath();ctx.moveTo(s[0][0]*w,s[0][1]*h);for(let p of s.slice(1))ctx.lineTo(p[0]*w,p[1]*h);ctx.stroke()}}function point(e){let r=canvas.getBoundingClientRect();return [(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]}function erase(p){g.strokes=g.strokes.filter(s=>!s.some(a=>Math.hypot((a[0]-p[0])*canvas.clientWidth,(a[1]-p[1])*canvas.clientHeight)<14));redraw()}canvas.onpointerdown=e=>{e.preventDefault();canvas.setPointerCapture(e.pointerId);current=[];if(mode==='erase')erase(point(e));else{current.push(point(e));g.strokes.push(current)}};canvas.onpointermove=e=>{if(!current)return;if(mode==='erase')erase(point(e));else{current.push(point(e));redraw()}};canvas.onpointerup=canvas.onpointercancel=()=>{current=null;save()};function setMode(m){mode=m;canvas.style.pointerEvents=m==='type'?'none':'auto';for(let id of ['type','draw','erase'])q(id).classList.toggle('on',id===m);q('status').textContent=editing?'Originalzahlen eingeben und übernehmen.':m==='type'?'Zahlen eingeben. Oben und rechts erscheinen die fehlenden Zahlen.':m==='draw'?'Mit Pencil oder Finger markieren.':'Markierungen berühren, um sie zu löschen.'}for(let id of ['type','draw','erase'])q(id).onclick=()=>setMode(id);q('undo').onclick=()=>{g.strokes.pop();redraw();save()};q('reset').onclick=()=>q('confirm').hidden=false;q('no').onclick=()=>q('confirm').hidden=true;q('yes').onclick=()=>{g.values=g.original.slice();g.notes=Array(18).fill('');g.strokes=[];q('confirm').hidden=true;build();save()};q('new').onclick=()=>{g=fresh('Sudoku '+(db.games.length+1),'0'.repeat(81));db.games.push(g);db.index=db.games.length-1;editing=true;q('finish').hidden=false;menu();build();setMode('type');save()};q('finish').onclick=()=>{g.original=g.values.slice();editing=false;q('finish').hidden=true;build();setMode('type');save()};q('games').onchange=()=>{db.index=Number(q('games').value);g=db.games[db.index];editing=false;q('finish').hidden=true;build();setMode('type');save()};menu();build();setMode('type');new ResizeObserver(redraw).observe(canvas);
-</script></html>
+<script>
+// Sudoku 2.4 – UNDO und REDO
+
+const undoButton = document.createElement('button');
+const redoButton = document.createElement('button');
+
+undoButton.textContent = '↶ Rückgängig';
+redoButton.textContent = '↷ Wiederholen';
+
+q('reset').before(undoButton, redoButton);
+
+function snapshot(game) {
+    return {
+        values: game.values.slice(),
+        notes: game.notes.slice(),
+        uncertain: (game.uncertain || []).slice()
+    };
+}
+
+function initHistory(game) {
+    if (!Array.isArray(game.undoHistory)) {
+        game.undoHistory = [];
+    }
+
+    if (!Array.isArray(game.redoHistory)) {
+        game.redoHistory = [];
+    }
+}
+
+function updateHistoryButtons() {
+    initHistory(g);
+
+    undoButton.disabled =
+        g.undoHistory.length === 0;
+
+    redoButton.disabled =
+        g.redoHistory.length === 0;
+}
+
+function recordChange(game, previous) {
+    initHistory(game);
+
+    const current = snapshot(game);
+
+    if (
+        JSON.stringify(previous) ===
+        JSON.stringify(current)
+    ) return;
+
+    game.undoHistory.push(previous);
+    game.redoHistory = [];
+
+    updateHistoryButtons();
+    save();
+}
+
+// Eingaben automatisch protokollieren
+
+const originalField = field;
+
+field = function(v, max, fn) {
+
+    return originalField(v, max, value => {
+
+        const game = g;
+        const previous = snapshot(game);
+
+        fn(value);
+
+        recordChange(game, previous);
+    });
+};
+
+// Früheren Zustand wiederherstellen
+
+function restoreState(state) {
+
+    g.values = state.values.slice();
+    g.notes = state.notes.slice();
+    g.uncertain = state.uncertain.slice();
+
+    build();
+    updateHistoryButtons();
+    save();
+}
+
+// UNDO
+
+undoButton.onclick = () => {
+
+    if (busy) return;
+
+    initHistory(g);
+
+    if (!g.undoHistory.length) return;
+
+    g.redoHistory.push(snapshot(g));
+
+    const previous = g.undoHistory.pop();
+
+    restoreState(previous);
+};
+
+// REDO
+
+redoButton.onclick = () => {
+
+    if (busy) return;
+
+    initHistory(g);
+
+    if (!g.redoHistory.length) return;
+
+    g.undoHistory.push(snapshot(g));
+
+    const next = g.redoHistory.pop();
+
+    restoreState(next);
+};
+
+// Verlauf beim Sudoku-Wechsel aktualisieren
+
+const originalBuild = build;
+
+build = function() {
+
+    originalBuild();
+
+    updateHistoryButtons();
+};
+
+// Originalzahlen übernehmen:
+// Beginn eines neuen Spielverlaufs
+
+const originalFinish = q('finish').onclick;
+
+q('finish').onclick = function(event) {
+
+    const wasEditing = editing;
+
+    originalFinish.call(this, event);
+
+    if (wasEditing && !editing) {
+
+        g.undoHistory = [];
+        g.redoHistory = [];
+
+        updateHistoryButtons();
+        save();
+    }
+};
+
+// Auch Neustart rückgängig machen können
+
+const originalReset = q('yes').onclick;
+
+q('yes').onclick = function(event) {
+
+    if (busy) return;
+
+    const previous = snapshot(g);
+
+    originalReset.call(this, event);
+
+    recordChange(g, previous);
+};
+
+// Versionsnummer aktualisieren
+
+document.title = 'Sudoku 2.4';
+
+document.querySelector('h1').textContent =
+    'Sudoku 2.4';
+
+build();
+updateHistoryButtons();
+save();
+
+</script>

@@ -1,179 +1,1238 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Sudoku">
+<title>Sudoku 2.4</title>
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<style>
+body{font:16px system-ui;margin:12px;background:#fafafa;color:#222}
+main{max-width:850px;margin:auto}
+h1{font-size:22px}
+button,select{font:inherit;padding:9px;border:1px solid #aaa;border-radius:8px;background:white;margin:3px}
+button{color:#1768df}
+button:disabled{opacity:.45}
+#delete{color:#b00020}
+.board{position:relative;aspect-ratio:1.12;background:white;margin:12px auto;max-width:min(95vw,78vh)}
+.grid{position:absolute;inset:12% 14%;display:grid;grid-template:repeat(9,1fr)/repeat(9,1fr);border:2px solid black}
+.cell{display:flex;align-items:center;justify-content:center;border-right:1px solid #888;border-bottom:1px solid #888;min-width:0;min-height:0;font-size:clamp(14px,4vw,32px);font-weight:600;background:white}
+.cell.complete{background:#d5ebd6}
+.cell.conflict{background:#ffd5d5;color:#a40000}
+.cell.conflict input{color:#a40000}
+.cell.uncertain{box-shadow:inset 0 0 0 2px #d99b24}
+.edge{position:absolute;display:grid;align-items:center;text-align:center;font-size:clamp(8px,1.5vw,15px);color:#245ab0}
+.top,.bottom{left:14%;right:14%;height:11%;grid-template-columns:repeat(9,1fr)}
+.top{top:0}
+.bottom{bottom:0}
+.left,.right{top:12%;bottom:12%;width:13%;grid-template-rows:repeat(9,1fr)}
+.left{left:0}
+.right{right:0}
+.edge span{overflow-wrap:anywhere}
+.top span{font-size:clamp(7px,1vw,12px);letter-spacing:-.25px;padding:0 2px}
+input{box-sizing:border-box;width:100%;height:100%;min-width:0;border:0;background:transparent;text-align:center;font:inherit;color:#245ab0;padding:0;border-radius:0}
+input:focus{outline:2px solid #245ab0;outline-offset:-2px}
+.edge input{border:1px solid #ccc;height:70%}
+#status{font-size:14px}
+#errors{color:#a40000;font-weight:600}
+#solved{color:#246b35;font-size:20px;font-weight:700;text-align:center}
+#confirm{padding:10px;background:#eee}
+#photoPanel{padding:10px;border:1px solid #aaa}
+#photoView{position:relative;display:inline-block;max-width:100%;touch-action:none}
+#photoView img{display:block;max-width:100%;max-height:55vh}
+#crop{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+.review{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap}
+.review>div{flex:1;min-width:280px}
+.review img{width:100%;height:auto}
+.review .board{max-width:100%}
+[hidden]{display:none!important}
+</style>
+</head>
+
+<body>
+<main>
+<h1>Sudoku 2.4</h1>
+
+<div>
+<select id="games" aria-label="Gespeicherte Sudokus"></select>
+<button id="new">Neues Sudoku</button>
+<button id="photo">Foto importieren</button>
+<input id="file" type="file" accept="image/*" hidden>
+</div>
+
+<div>
+<button id="undo">↶ Rückgängig</button>
+<button id="redo">↷ Wiederholen</button>
+<button id="reset">Neu starten</button>
+<button id="delete">Sudoku löschen</button>
+<button id="finish" hidden>Originalzahlen übernehmen</button>
+</div>
+
+<section id="photoPanel" hidden>
+<p>Die vier äusseren Rasterecken auswählen: oben links, oben rechts, unten rechts, unten links.</p>
+
+<div id="photoView">
+<img id="pic" alt="Sudoku-Foto">
+<canvas id="crop"></canvas>
+</div>
+
+<p id="progress" role="status"></p>
+<button id="autoCorners">Raster automatisch suchen</button>
+<button id="corners">Ecken neu wählen</button>
+<button id="scan" disabled>Zahlen erkennen</button>
+<button id="cancelPhoto">Abbrechen</button>
+</section>
+
+<div id="confirm" hidden>
+Alle eigenen Einträge und Notizen dieses Sudokus löschen?
+<button id="yes">Ja</button>
+<button id="no">Abbrechen</button>
+</div>
+
+<p id="solved" hidden>Sudoku erfolgreich gelöst!</p>
+
+<div class="review">
+<div id="reference" hidden>
+<p>Original – entzerrt</p>
+<img id="referenceImg" alt="Entzerrtes Original">
+</div>
+
+<div>
+<div class="board">
+<div class="edge top" id="top"></div>
+<div class="edge left" id="left"></div>
+<div class="grid" id="grid"></div>
+<div class="edge right" id="right"></div>
+<div class="edge bottom" id="bottom"></div>
+</div>
+</div>
+</div>
+
+<p id="errors" role="status"></p>
+<p id="status"></p>
+</main>
+
 <script>
-// Sudoku 2.4 – UNDO und REDO
+const q=id=>document.getElementById(id);
+const digits='123456789';
+const empty='0'.repeat(81);
 
-const undoButton = document.createElement('button');
-const redoButton = document.createElement('button');
+const fresh=(name,s=empty)=>({
+ name,
+ original:s.split(''),
+ values:s.split(''),
+ notes:Array(18).fill(''),
+ strokes:[],
+ undoHistory:[],
+ redoHistory:[],
+ uncertain:[],
+ draft:true
+});
 
-undoButton.textContent = '↶ Rückgängig';
-redoButton.textContent = '↷ Wiederholen';
+let db={
+ index:0,
+ games:[fresh('Sudoku 1')],
+ lastNumber:1
+};
 
-q('reset').before(undoButton, redoButton);
+try{
+ let x=JSON.parse(localStorage.getItem('sudoku-v1'));
+ if(x?.games?.length)db=x;
+}catch(e){}
 
-function snapshot(game) {
-    return {
-        values: game.values.slice(),
-        notes: game.notes.slice(),
-        uncertain: (game.uncertain || []).slice()
-    };
+let busy=false;
+
+function save(){
+ try{
+ localStorage.setItem('sudoku-v1',JSON.stringify(db));
+ }catch(e){
+ q('status').textContent='Speicherung fehlgeschlagen: Speicher möglicherweise voll.';
+ }
 }
 
-function initHistory(game) {
-    if (!Array.isArray(game.undoHistory)) {
-        game.undoHistory = [];
-    }
+function normalize(game){
+ for(const k of ['original','values']){
+ game[k]=Array.from({length:81},(_,i)=>
+ /^[1-9]$/.test(String(game[k]?.[i]))
+ ?String(game[k][i]):'0');
+ }
 
-    if (!Array.isArray(game.redoHistory)) {
-        game.redoHistory = [];
-    }
+ game.notes=Array.from({length:18},(_,i)=>
+ String(game.notes?.[i]||''));
+
+ for(const k of ['undoHistory','redoHistory','uncertain','strokes']){
+ if(!Array.isArray(game[k]))game[k]=[];
+ }
+
+ return game;
 }
 
-function updateHistoryButtons() {
-    initHistory(g);
+db.games.forEach(normalize);
 
-    undoButton.disabled =
-        g.undoHistory.length === 0;
-
-    redoButton.disabled =
-        g.redoHistory.length === 0;
+function remember(){
+ for(const game of db.games){
+ let m=String(game.name).match(/^Sudoku (\d+)$/);
+ if(m)db.lastNumber=Math.max(db.lastNumber||0,+m[1]);
+ }
 }
 
-function recordChange(game, previous) {
-    initHistory(game);
-
-    const current = snapshot(game);
-
-    if (
-        JSON.stringify(previous) ===
-        JSON.stringify(current)
-    ) return;
-
-    game.undoHistory.push(previous);
-    game.redoHistory = [];
-
-    updateHistoryButtons();
-    save();
+function newGame(){
+ remember();
+ db.lastNumber=(db.lastNumber||0)+1;
+ return fresh('Sudoku '+db.lastNumber);
 }
 
-// Eingaben automatisch protokollieren
-
-const originalField = field;
-
-field = function(v, max, fn) {
-
-    return originalField(v, max, value => {
-
-        const game = g;
-        const previous = snapshot(game);
-
-        fn(value);
-
-        recordChange(game, previous);
-    });
-};
-
-// Früheren Zustand wiederherstellen
-
-function restoreState(state) {
-
-    g.values = state.values.slice();
-    g.notes = state.notes.slice();
-    g.uncertain = state.uncertain.slice();
-
-    build();
-    updateHistoryButtons();
-    save();
+function isEmpty(game){
+ return !game.original.some(n=>n!=='0')
+ && !game.values.some(n=>n!=='0')
+ && !game.notes.some(n=>n.trim())
+ && !game.strokes.some(s=>s.length)
+ && !game.reference
+ && !game.undoHistory.length
+ && !game.redoHistory.length;
 }
 
-// UNDO
+// Leere Sudokus beim Start entfernen
 
-undoButton.onclick = () => {
+remember();
 
-    if (busy) return;
+const selected=db.games[db.index];
+const before=db.games.length;
 
-    initHistory(g);
+db.games=db.games.filter(game=>!isEmpty(game));
 
-    if (!g.undoHistory.length) return;
+const removed=before-db.games.length;
 
-    g.redoHistory.push(snapshot(g));
+if(!db.games.length){
+ db.games.push(newGame());
+}
 
-    const previous = g.undoHistory.pop();
+db.index=db.games.includes(selected)
+ ?db.games.indexOf(selected)
+ :db.games.length-1;
 
-    restoreState(previous);
+let g=db.games[db.index];
+let editing=!!g.draft;
+
+// UNDO und REDO
+
+function snapshot(){
+ return {
+ values:g.values.slice(),
+ notes:g.notes.slice(),
+ uncertain:g.uncertain.slice()
+ };
+}
+
+function buttons(){
+ q('undo').disabled=busy||!g.undoHistory.length;
+ q('redo').disabled=busy||!g.redoHistory.length;
+}
+
+function record(old){
+ if(JSON.stringify(old)!==JSON.stringify(snapshot())){
+ g.undoHistory.push(old);
+ g.redoHistory=[];
+ }
+
+ buttons();
+ save();
+}
+
+function restore(state){
+ g.values=state.values.slice();
+ g.notes=state.notes.slice();
+ g.uncertain=(state.uncertain||[]).slice();
+
+ build();
+ save();
+}
+
+q('undo').onclick=()=>{
+ if(busy||!g.undoHistory.length)return;
+
+ g.redoHistory.push(snapshot());
+
+ const previous=g.undoHistory.pop();
+
+ restore(previous);
 };
 
-// REDO
+q('redo').onclick=()=>{
+ if(busy||!g.redoHistory.length)return;
 
-redoButton.onclick = () => {
+ g.undoHistory.push(snapshot());
 
-    if (busy) return;
+ const next=g.redoHistory.pop();
 
-    initHistory(g);
-
-    if (!g.redoHistory.length) return;
-
-    g.undoHistory.push(snapshot(g));
-
-    const next = g.redoHistory.pop();
-
-    restoreState(next);
+ restore(next);
 };
 
-// Verlauf beim Sudoku-Wechsel aktualisieren
+// Sudoku-Auswahl
 
-const originalBuild = build;
+function menu(){
+ q('games').replaceChildren(
+ ...db.games.map((game,i)=>new Option(game.name,i))
+ );
 
-build = function() {
+ q('games').value=db.index;
+}
 
-    originalBuild();
+// Eingabefelder
 
-    updateHistoryButtons();
+function field(v,max,fn){
+ let e=document.createElement('input');
+
+ e.inputMode='numeric';
+ e.maxLength=max;
+ e.value=v||'';
+ e.autocomplete='off';
+
+ e.onfocus=()=>e.select();
+
+ e.oninput=()=>{
+ if(busy){
+ build();
+ return;
+ }
+
+ const old=snapshot();
+
+ e.value=e.value
+ .replace(/[^1-9]/g,'')
+ .slice(0,max);
+
+ fn(e.value);
+
+ record(old);
+ };
+
+ return e;
+}
+
+// Spielfeld aufbauen
+
+function build(){
+
+ q('reference').hidden=!(editing&&g.reference);
+
+ if(!q('reference').hidden){
+ q('referenceImg').src=g.reference;
+ }
+
+ for(let id of ['grid','top','bottom','left','right']){
+ q(id).replaceChildren();
+ }
+
+ for(let i=0;i<81;i++){
+
+ let c=document.createElement('div');
+ c.className='cell';
+
+ if(i%9===2||i%9===5){
+ c.style.borderRight='2px solid black';
+ }
+
+ if([2,5].includes(Math.floor(i/9))){
+ c.style.borderBottom='2px solid black';
+ }
+
+ if(!editing&&g.original[i]!=='0'){
+
+ c.textContent=g.original[i];
+
+ }else{
+
+ c.append(field(
+ g.values[i]==='0'?'':g.values[i],
+ 1,
+ v=>{
+ g.values[i]=v||'0';
+
+ g.uncertain=g.uncertain.filter(j=>j!==i);
+
+ c.classList.remove('uncertain');
+
+ update();
+ }
+ ));
+
+ }
+
+ if(editing&&g.uncertain.includes(i)){
+ c.classList.add('uncertain');
+ }
+
+ q('grid').append(c);
+ }
+
+ for(let i=0;i<9;i++){
+
+ for(let id of ['top','right']){
+ q(id).append(document.createElement('span'));
+ }
+
+ ['left','bottom'].forEach((id,j)=>{
+
+ q(id).append(field(
+ g.notes[j*9+i],
+ 5,
+ v=>{
+ g.notes[j*9+i]=v;
+ }
+ ));
+
+ });
+
+ }
+
+ update();
+ buttons();
+}
+
+// Fehlende Zahlen
+
+function update(){
+
+ for(let i=0;i<9;i++){
+
+ let row=g.values.slice(i*9,i*9+9);
+
+ let col=Array.from(
+ {length:9},
+ (_,r)=>g.values[r*9+i]
+ );
+
+ q('right').children[i].textContent=
+ [...digits].filter(n=>!row.includes(n)).join('');
+
+ q('top').children[i].textContent=
+ [...digits].filter(n=>!col.includes(n)).join('');
+
+ }
+
+ return checkConflicts();
+}
+
+// Fehlerkontrolle und grüne Markierungen
+
+function checkConflicts(){
+
+ let groups=[];
+ let bad=new Set();
+ let messages=new Set();
+ let complete=new Set();
+
+ for(let i=0;i<9;i++){
+
+ groups.push([
+ 'Zeile '+(i+1),
+ Array.from({length:9},(_,j)=>i*9+j)
+ ]);
+
+ groups.push([
+ 'Spalte '+(i+1),
+ Array.from({length:9},(_,j)=>j*9+i)
+ ]);
+
+ groups.push([
+ 'Block '+(i+1),
+ Array.from({length:9},(_,j)=>
+ (Math.floor(i/3)*3+Math.floor(j/3))*9+
+ i%3*3+j%3)
+ ]);
+
+ }
+
+ for(const [label,ids] of groups){
+
+ for(const n of digits){
+
+ let hits=ids.filter(i=>g.values[i]===n);
+
+ if(hits.length>1){
+
+ hits.forEach(i=>bad.add(i));
+
+ messages.add('Zahl '+n+' doppelt: '+label);
+
+ }
+
+ }
+
+ }
+
+ if(!editing){
+
+ for(const n of digits){
+
+ if(groups.every(([,ids])=>
+ ids.filter(i=>g.values[i]===n).length===1)){
+
+ complete.add(n);
+
+ }
+
+ }
+
+ }
+
+ Array.from(q('grid').children).forEach((c,i)=>{
+
+ c.classList.toggle('conflict',bad.has(i));
+
+ c.classList.toggle(
+ 'complete',
+ !bad.has(i)&&complete.has(g.values[i])
+ );
+
+ });
+
+ q('errors').textContent=[...messages].join(' · ');
+
+ q('solved').hidden=
+ editing||complete.size!==9||bad.size>0;
+
+ return bad.size>0;
+}
+
+function refresh(){
+
+ g=db.games[db.index];
+ editing=!!g.draft;
+
+ q('finish').hidden=!editing;
+ q('confirm').hidden=true;
+
+ menu();
+ build();
+
+ q('status').textContent=editing
+ ?'Originalzahlen kontrollieren und übernehmen.'
+ :'Vollständig platzierte Zahlen werden automatisch grün hinterlegt.';
+
+ save();
+}
+
+// Neues Sudoku
+
+q('new').onclick=()=>{
+
+ if(busy)return;
+
+ let i=db.games.findIndex(isEmpty);
+
+ if(i<0){
+ db.games.push(newGame());
+ i=db.games.length-1;
+ }
+
+ db.index=i;
+ db.games[i].draft=true;
+
+ refresh();
 };
 
-// Originalzahlen übernehmen:
-// Beginn eines neuen Spielverlaufs
+// Originalzahlen übernehmen
 
-const originalFinish = q('finish').onclick;
+q('finish').onclick=()=>{
 
-q('finish').onclick = function(event) {
+ if(busy||checkConflicts())return;
 
-    const wasEditing = editing;
+ if(!g.values.some(n=>n!=='0')){
+ q('status').textContent='Bitte zuerst Originalzahlen eingeben.';
+ return;
+ }
 
-    originalFinish.call(this, event);
+ g.original=g.values.slice();
+ g.draft=false;
+ g.uncertain=[];
+ g.undoHistory=[];
+ g.redoHistory=[];
 
-    if (wasEditing && !editing) {
+ delete g.reference;
 
-        g.undoHistory = [];
-        g.redoHistory = [];
-
-        updateHistoryButtons();
-        save();
-    }
+ refresh();
 };
 
-// Auch Neustart rückgängig machen können
+// Sudoku wechseln
 
-const originalReset = q('yes').onclick;
+q('games').onchange=()=>{
 
-q('yes').onclick = function(event) {
+ if(busy){
+ menu();
+ return;
+ }
 
-    if (busy) return;
+ db.index=Number(q('games').value);
 
-    const previous = snapshot(g);
-
-    originalReset.call(this, event);
-
-    recordChange(g, previous);
+ refresh();
 };
 
-// Versionsnummer aktualisieren
+// Neu starten
 
-document.title = 'Sudoku 2.4';
+q('reset').onclick=()=>{
+ if(!busy)q('confirm').hidden=false;
+};
 
-document.querySelector('h1').textContent =
-    'Sudoku 2.4';
+q('no').onclick=()=>{
+ q('confirm').hidden=true;
+};
 
-build();
-updateHistoryButtons();
-save();
+q('yes').onclick=()=>{
+
+ if(busy)return;
+
+ const old=snapshot();
+
+ g.values=g.original.slice();
+ g.notes=Array(18).fill('');
+ g.uncertain=[];
+
+ refresh();
+ record(old);
+};
+
+// Sudoku löschen
+
+q('delete').onclick=()=>{
+
+ if(busy)return;
+
+ if(!window.confirm(
+ g.name+' endgültig löschen?\n\n'+
+ 'Alle Zahlen, Notizen und Eingabeverläufe werden gelöscht.'
+ ))return;
+
+ remember();
+
+ db.games.splice(db.index,1);
+
+ if(!db.games.length){
+ db.games.push(newGame());
+ }
+
+ db.index=Math.min(db.index,db.games.length-1);
+
+ refresh();
+
+ q('status').textContent='Sudoku gelöscht.';
+};
+
+// Fotoimport
+
+let corners=[];
+let url='';
+
+const pic=q('pic');
+const crop=q('crop');
+const cc=crop.getContext('2d');
+
+function paintCorners(){
+
+ crop.width=pic.clientWidth;
+ crop.height=pic.clientHeight;
+
+ cc.strokeStyle='#e22';
+ cc.fillStyle='#e22';
+ cc.lineWidth=2;
+ cc.beginPath();
+
+ corners.forEach((p,i)=>{
+
+ const x=p[0]*crop.width;
+ const y=p[1]*crop.height;
+
+ if(i===0)cc.moveTo(x,y);
+ else cc.lineTo(x,y);
+
+ });
+
+ if(corners.length===4)cc.closePath();
+
+ cc.stroke();
+
+ corners.forEach(p=>{
+
+ cc.beginPath();
+
+ cc.arc(
+ p[0]*crop.width,
+ p[1]*crop.height,
+ 5,0,Math.PI*2
+ );
+
+ cc.fill();
+
+ });
+
+ q('scan').disabled=busy||corners.length!==4;
+}
+
+q('photo').onclick=()=>{
+ if(!busy)q('file').click();
+};
+
+q('file').onchange=()=>{
+
+ const f=q('file').files[0];
+
+ if(!f||busy)return;
+
+ if(url)URL.revokeObjectURL(url);
+
+ url=URL.createObjectURL(f);
+ corners=[];
+
+ q('photoPanel').hidden=false;
+ q('progress').textContent='Vier Rasterecken auswählen.';
+
+ pic.onload=()=>{
+ paintCorners();
+ autoCorners();
+ };
+
+ pic.onerror=()=>{
+ q('progress').textContent='Bild nicht lesbar. Bitte JPEG oder PNG verwenden.';
+ };
+
+ pic.src=url;
+ q('file').value='';
+};
+
+crop.onpointerdown=e=>{
+
+ if(busy||corners.length===4)return;
+
+ const r=crop.getBoundingClientRect();
+
+ corners.push([
+ (e.clientX-r.left)/r.width,
+ (e.clientY-r.top)/r.height
+ ]);
+
+ paintCorners();
+};
+
+q('corners').onclick=()=>{
+ if(!busy){
+ corners=[];
+ paintCorners();
+ }
+};
+
+q('cancelPhoto').onclick=()=>{
+ if(!busy)q('photoPanel').hidden=true;
+};
+
+new ResizeObserver(()=>{
+ if(!q('photoPanel').hidden)paintCorners();
+}).observe(pic);
+
+// OCR laden
+
+async function loadOCR(){
+
+ if(window.Tesseract)return;
+
+ await new Promise((resolve,reject)=>{
+
+ const script=document.createElement('script');
+
+ script.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+
+ script.onload=resolve;
+
+ script.onerror=()=>reject(
+ Error('OCR konnte nicht geladen werden')
+ );
+
+ document.head.append(script);
+
+ });
+}
+
+// Automatische Rastererkennung
+
+function autoCorners(){
+
+ if(busy||!pic.naturalWidth)return;
+
+ const c=document.createElement('canvas');
+
+ const k=Math.min(
+ 1,
+ 700/Math.max(pic.naturalWidth,pic.naturalHeight)
+ );
+
+ c.width=Math.round(pic.naturalWidth*k);
+ c.height=Math.round(pic.naturalHeight*k);
+
+ const x=c.getContext('2d');
+
+ x.drawImage(pic,0,0,c.width,c.height);
+
+ const d=x.getImageData(0,0,c.width,c.height).data;
+
+ const w=c.width;
+ const h=c.height;
+
+ const dark=(i,j)=>{
+ let p=4*(j*w+i);
+ return (d[p]+d[p+1]+d[p+2])/3<95;
+ };
+
+ function runs(horizontal){
+
+ let out=[];
+ let a=horizontal?h:w;
+ let b=horizontal?w:h;
+
+ for(let i=0;i<a;i++){
+
+ let start=0,len=0,best=0,at=0;
+
+ for(let j=0;j<b;j++){
+
+ if(dark(horizontal?j:i,horizontal?i:j)){
+
+ if(!len)start=j;
+ len++;
+
+ if(len>best){
+ best=len;
+ at=start;
+ }
+
+ }else len=0;
+
+ }
+
+ if(best>b*.24){
+ out.push({i,at,end:at+best,len:best});
+ }
+
+ }
+
+ return out;
+ }
+
+ let H=runs(true);
+ let V=runs(false);
+ let best=null;
+ let score=0;
+
+ for(let t of H)
+ for(let b of H){
+
+ let size=b.i-t.i;
+
+ if(size<h*.2||Math.abs(t.len-b.len)>size*.3)
+ continue;
+
+ let l=(t.at+b.at)/2;
+ let r=(t.end+b.end)/2;
+
+ if(Math.abs((r-l)/size-1)>.18)
+ continue;
+
+ let vl=V.find(v=>
+ Math.abs(v.i-l)<size*.04&&
+ Math.abs(v.at-t.i)<size*.07&&
+ Math.abs(v.end-b.i)<size*.07
+ );
+
+ let vr=V.find(v=>
+ Math.abs(v.i-r)<size*.04&&
+ Math.abs(v.at-t.i)<size*.07&&
+ Math.abs(v.end-b.i)<size*.07
+ );
+
+ if(vl&&vr&&size>score){
+
+ score=size;
+
+ best=[
+ [t.at/w,t.i/h],
+ [t.end/w,t.i/h],
+ [b.end/w,b.i/h],
+ [b.at/w,b.i/h]
+ ];
+
+ }
+
+ }
+
+ if(best){
+
+ corners=best;
+
+ q('progress').textContent=
+ 'Rastervorschlag: Ecken kontrollieren oder neu wählen.';
+
+ }else{
+
+ corners=[];
+
+ q('progress').textContent=
+ 'Bitte vier Rasterecken manuell auswählen.';
+
+ }
+
+ paintCorners();
+}
+
+q('autoCorners').onclick=autoCorners;
+
+// Perspektivische Entzerrung
+
+function warp(points,u,v){
+
+ let [a,b,c,d]=points;
+
+ let dx=b[0]-c[0];
+ let dy=d[0]-c[0];
+ let ex=b[1]-c[1];
+ let ey=d[1]-c[1];
+
+ let sx=a[0]-b[0]+c[0]-d[0];
+ let sy=a[1]-b[1]+c[1]-d[1];
+
+ let det=dx*ey-dy*ex;
+
+ if(Math.abs(det)<1e-8)
+ throw Error('Ungültige Rasterecken');
+
+ let g=(sx*ey-dy*sy)/det;
+ let h=(dx*sy-sx*ex)/det;
+ let z=1+g*u+h*v;
+
+ return [
+ (a[0]+(b[0]*(1+g)-a[0])*u+
+ (d[0]*(1+h)-a[0])*v)/z,
+
+ (a[1]+(b[1]*(1+g)-a[1])*u+
+ (d[1]*(1+h)-a[1])*v)/z
+ ];
+}
+
+function rectify(){
+
+ let src=document.createElement('canvas');
+
+ src.width=pic.naturalWidth;
+ src.height=pic.naturalHeight;
+
+ let sc=src.getContext('2d');
+
+ sc.drawImage(pic,0,0);
+
+ let p=sc.getImageData(
+ 0,0,src.width,src.height
+ ).data;
+
+ let dst=document.createElement('canvas');
+
+ dst.width=dst.height=900;
+
+ let dc=dst.getContext('2d');
+ let im=dc.createImageData(900,900);
+
+ for(let y=0;y<900;y++)
+ for(let x=0;x<900;x++){
+
+ let [u,v]=warp(corners,x/899,y/899);
+
+ let ix=Math.max(0,Math.min(
+ src.width-1,Math.round(u*(src.width-1))
+ ));
+
+ let iy=Math.max(0,Math.min(
+ src.height-1,Math.round(v*(src.height-1))
+ ));
+
+ let k=4*(iy*src.width+ix);
+ let j=4*(y*900+x);
+
+ im.data[j]=p[k];
+ im.data[j+1]=p[k+1];
+ im.data[j+2]=p[k+2];
+ im.data[j+3]=255;
+
+ }
+
+ dc.putImageData(im,0,0);
+
+ return dst;
+}
+
+// Ziffern für OCR vorbereiten
+
+function prepare(rect,r,c){
+
+ let ctx=rect.getContext('2d');
+
+ let p=ctx.getImageData(
+ c*100+10,r*100+10,80,80
+ ).data;
+
+ let gray=[];
+ let hist=Array(256).fill(0);
+
+ for(let i=0;i<p.length;i+=4){
+
+ let z=Math.round(
+ .299*p[i]+.587*p[i+1]+.114*p[i+2]
+ );
+
+ if(p[i+2]>p[i]*1.25&&p[i+2]>p[i+1]*1.1)
+ z=255;
+
+ gray.push(z);
+ hist[z]++;
+
+ }
+
+ let total=gray.length;
+ let sum=hist.reduce((a,n,i)=>a+n*i,0);
+
+ let w=0,s=0,best=-1,t=0;
+
+ for(let i=0;i<256;i++){
+
+ w+=hist[i];
+ s+=i*hist[i];
+
+ if(!w||w===total)continue;
+
+ let v=w*(total-w)*
+ (s/w-(sum-s)/(total-w))**2;
+
+ if(v>best){
+ best=v;
+ t=i;
+ }
+
+ }
+
+ let sorted=gray.slice().sort((a,b)=>a-b);
+
+ let bg=sorted[Math.floor(total*.8)];
+
+ t=Math.min(t,bg-35);
+
+ let mask=gray.map(z=>z<=t?1:0);
+ let seen=new Uint8Array(total);
+ let components=[];
+
+ for(let i=0;i<total;i++){
+
+ if(!mask[i]||seen[i])continue;
+
+ let stack=[i];
+ let pts=[];
+ let x0=80,y0=80,x1=0,y1=0;
+
+ seen[i]=1;
+
+ while(stack.length){
+
+ let j=stack.pop();
+ let x=j%80;
+ let y=Math.floor(j/80);
+
+ pts.push(j);
+
+ x0=Math.min(x0,x);
+ x1=Math.max(x1,x);
+ y0=Math.min(y0,y);
+ y1=Math.max(y1,y);
+
+ for(let [a,b] of [
+ [x-1,y],[x+1,y],[x,y-1],[x,y+1]
+ ]){
+
+ let k=b*80+a;
+
+ if(a>=0&&a<80&&b>=0&&b<80&&
+ mask[k]&&!seen[k]){
+
+ seen[k]=1;
+ stack.push(k);
+
+ }
+
+ }
+
+ }
+
+ if(pts.length>45&&y1-y0>17&&x1-x0>4&&
+ x0>0&&x1<79&&y0>0&&y1<79){
+
+ components.push({pts,x0,x1,y0,y1});
+
+ }
+
+ }
+
+ components.sort((a,b)=>b.pts.length-a.pts.length);
+
+ let z=components[0];
+
+ if(!z)return null;
+
+ let tile=document.createElement('canvas');
+
+ tile.width=tile.height=160;
+
+ let tc=tile.getContext('2d');
+
+ tc.fillStyle='white';
+ tc.fillRect(0,0,160,160);
+
+ let scale=110/Math.max(
+ z.x1-z.x0+1,z.y1-z.y0+1
+ );
+
+ let ox=(160-(z.x1-z.x0+1)*scale)/2;
+ let oy=(160-(z.y1-z.y0+1)*scale)/2;
+
+ tc.fillStyle='black';
+
+ for(let j of z.pts){
+
+ tc.fillRect(
+ ox+(j%80-z.x0)*scale,
+ oy+(Math.floor(j/80)-z.y0)*scale,
+ Math.ceil(scale),
+ Math.ceil(scale)
+ );
+
+ }
+
+ return tile;
+}
+
+// Foto erkennen
+
+q('scan').onclick=async()=>{
+
+ if(busy||corners.length!==4)return;
+
+ busy=true;
+
+ paintCorners();
+ buttons();
+
+ let worker;
+
+ try{
+
+ q('progress').textContent='Bild wird entzerrt …';
+
+ let rect=rectify();
+
+ q('progress').textContent='OCR wird geladen …';
+
+ await loadOCR();
+
+ worker=await Tesseract.createWorker('eng');
+
+ await worker.setParameters({
+ tessedit_char_whitelist:'123456789',
+ tessedit_pageseg_mode:'10'
+ });
+
+ let out=[];
+ let uncertain=[];
+
+ for(let r=0;r<9;r++)
+ for(let c=0;c<9;c++){
+
+ let tile=prepare(rect,r,c);
+ let n='0';
+
+ if(tile){
+
+ let result=await worker.recognize(tile);
+
+ let t=result.data.text.trim();
+
+ if(/^[1-9]$/.test(t))n=t;
+
+ if(n==='0'||result.data.confidence<80){
+ uncertain.push(r*9+c);
+ }
+
+ }
+
+ out.push(n);
+
+ q('progress').textContent=
+ 'Felder geprüft: '+out.length+' / 81';
+
+ }
+
+ if(!isEmpty(g)){
+
+ db.games.push(newGame());
+ db.index=db.games.length-1;
+
+ g=db.games[db.index];
+
+ }
+
+ g.original=empty.split('');
+ g.values=out;
+ g.draft=true;
+ g.uncertain=uncertain;
+ g.undoHistory=[];
+ g.redoHistory=[];
+
+ g.reference=rect.toDataURL('image/jpeg',.65);
+
+ refresh();
+
+ q('photoPanel').hidden=true;
+
+ q('status').textContent=
+ 'Alle Felder mit dem Original vergleichen. Gelb: unsichere Erkennung. Danach Originalzahlen übernehmen.';
+
+ }catch(e){
+
+ q('progress').textContent=
+ 'Erkennung fehlgeschlagen: '+e.message;
+
+ }finally{
+
+ if(worker){
+ try{
+ await worker.terminate();
+ }catch{}
+ }
+
+ busy=false;
+
+ paintCorners();
+ buttons();
+
+ }
+
+};
+
+// App starten
+
+refresh();
+
+if(removed>0){
+
+ q('status').textContent=
+ removed+' leere Sudoku(s) automatisch gelöscht.';
+
+}
 
 </script>
+</body>
+</html>

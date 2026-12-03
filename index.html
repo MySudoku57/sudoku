@@ -6,59 +6,201 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Sudoku">
-<title>Sudoku 2.5</title>
+<title>Sudoku 2.6</title>
 <link rel="icon" href="icon.png">
 <link rel="apple-touch-icon" href="icon.png">
 
 <style>
-body{font:16px system-ui;margin:12px;background:#fafafa;color:#222}
+body{
+ font:16px system-ui;
+ margin:12px;
+ background:#fafafa;
+ color:#222
+}
 main{max-width:850px;margin:auto}
 h1{font-size:22px}
-button,select{font:inherit;padding:9px;border:1px solid #aaa;border-radius:8px;background:white;margin:3px}
+button,select{
+ font:inherit;
+ padding:9px;
+ border:1px solid #aaa;
+ border-radius:8px;
+ background:white;
+ margin:3px
+}
 button{color:#1768df}
 button:disabled{opacity:.45}
 #delete{color:#b00020}
-.board{position:relative;aspect-ratio:1.12;background:white;margin:12px auto;max-width:min(95vw,78vh)}
-.grid{position:absolute;inset:12% 14%;display:grid;grid-template:repeat(9,1fr)/repeat(9,1fr);border:2px solid black}
-.cell{display:flex;align-items:center;justify-content:center;border-right:1px solid #888;border-bottom:1px solid #888;min-width:0;min-height:0;font-size:clamp(14px,4vw,32px);font-weight:600}
+.board{
+ position:relative;
+ aspect-ratio:1.12;
+ background:white;
+ margin:12px auto;
+ max-width:min(95vw,78vh)
+}
+.grid{
+ position:absolute;
+ inset:12% 14%;
+ display:grid;
+ grid-template:repeat(9,1fr)/repeat(9,1fr);
+ border:2px solid black
+}
+.cell{
+ display:flex;
+ align-items:center;
+ justify-content:center;
+ border-right:1px solid #888;
+ border-bottom:1px solid #888;
+ min-width:0;
+ min-height:0;
+ font-size:clamp(14px,4vw,32px);
+ font-weight:600
+}
 .cell.complete{background:#d5ebd6}
-.cell.conflict{background:#ffd5d5;color:#a40000}
+.cell.conflict{
+ background:#ffd5d5;
+ color:#a40000
+}
 .cell.conflict input{color:#a40000}
-.cell.uncertain{box-shadow:inset 0 0 0 2px #d99b24}
-.edge{position:absolute;display:grid;align-items:center;text-align:center;font-size:clamp(8px,1.5vw,15px);color:#245ab0}
-.top,.bottom{left:14%;right:14%;height:11%;grid-template-columns:repeat(9,1fr)}
+.cell.uncertain{
+ box-shadow:inset 0 0 0 2px #d99b24
+}
+.edge{
+ position:absolute;
+ display:grid;
+ align-items:center;
+ text-align:center;
+ font-size:clamp(8px,1.5vw,15px);
+ color:#245ab0
+}
+.top,.bottom{
+ left:14%;
+ right:14%;
+ height:11%;
+ grid-template-columns:repeat(9,minmax(0,1fr))
+}
 .top{top:0}
 .bottom{bottom:0}
-.left,.right{top:12%;bottom:12%;width:13%;grid-template-rows:repeat(9,1fr)}
+.left,.right{
+ top:12%;
+ bottom:12%;
+ width:13%;
+ grid-template-rows:repeat(9,1fr)
+}
 .left{left:0}
 .right{right:0}
 .edge span{overflow-wrap:anywhere}
-.top span{font-size:clamp(7px,1vw,12px);letter-spacing:-.25px;padding:0 2px}
-input{box-sizing:border-box;width:100%;height:100%;min-width:0;border:0;background:transparent;text-align:center;font:inherit;color:#245ab0;padding:0;border-radius:0}
-input:focus{outline:2px solid #245ab0;outline-offset:-2px}
-.edge input{border:1px solid #ccc;height:70%}
-canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;touch-action:none}
+.top span{
+ font-size:clamp(7px,1vw,12px);
+ letter-spacing:-.25px;
+ padding:0 2px
+}
+input{
+ box-sizing:border-box;
+ width:100%;
+ height:100%;
+ min-width:0;
+ border:0;
+ background:transparent;
+ text-align:center;
+ font:inherit;
+ color:#245ab0;
+ padding:0;
+ border-radius:0
+}
+input:focus{
+ outline:2px solid #245ab0;
+ outline-offset:-2px
+}
+.edge input{
+ border:1px solid #ccc;
+ height:70%
+}
 #status{font-size:14px}
-#confirm{padding:10px;background:#eee}
-#errors{color:#a40000;font-weight:600}
-#solved{color:#246b35;font-weight:bold;text-align:center}
-#photoPanel{padding:10px;border:1px solid #aaa}
-#photoView{position:relative;display:inline-block;max-width:100%;touch-action:none}
-#photoView img{display:block;max-width:100%;max-height:55vh}
-#photoView canvas{pointer-events:auto}
-.review{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap}
-.review>div{flex:1;min-width:280px}
-.review img{width:100%;height:auto}
-.review .board{max-width:100%}
-.review:not(.comparing)>div:not([hidden]){min-width:0}
-.review:not(.comparing) .board{max-width:min(95vw,78vh)}
-.review.comparing{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.review.comparing>div{min-width:0}
-.review.comparing .board{aspect-ratio:1;margin:0;max-width:none}
-.review.comparing .grid{inset:0;box-sizing:border-box}
+#errors{
+ color:#a40000;
+ font-weight:600
+}
+#solved{
+ color:#246b35;
+ font-weight:bold;
+ text-align:center
+}
+#confirm{
+ padding:10px;
+ background:#eee
+}
+#photoPanel{
+ padding:10px;
+ border:1px solid #aaa
+}
+#photoView{
+ position:relative;
+ display:inline-block;
+ max-width:100%;
+ touch-action:none;
+ user-select:none
+}
+#photoView img{
+ display:block;
+ max-width:100%;
+ max-height:65vh;
+ pointer-events:none
+}
+#crop{
+ position:absolute;
+ inset:0;
+ width:100%;
+ height:100%;
+ touch-action:none;
+ cursor:crosshair
+}
+#loupe{
+ position:absolute;
+ width:125px;
+ height:125px;
+ border:3px solid #1768df;
+ border-radius:50%;
+ background:white;
+ box-shadow:0 3px 12px #0005;
+ pointer-events:none;
+ z-index:10
+}
+.review{
+ display:flex;
+ gap:12px;
+ align-items:flex-start;
+ flex-wrap:wrap
+}
+.review>div{
+ flex:1;
+ min-width:0
+}
+.review img{
+ width:100%;
+ height:auto
+}
+.review.comparing{
+ display:grid;
+ grid-template-columns:repeat(2,minmax(0,1fr));
+ gap:12px
+}
+.review.comparing .board{
+ aspect-ratio:1;
+ margin:0;
+ max-width:none
+}
+.review.comparing .grid{
+ inset:0;
+ box-sizing:border-box
+}
 .review.comparing .edge{visibility:hidden}
-.review.comparing img{display:block;aspect-ratio:1}
-.review.comparing .cell{font-size:clamp(12px,3vw,30px)}
+.review.comparing img{
+ display:block;
+ aspect-ratio:1
+}
+.review.comparing .cell{
+ font-size:clamp(12px,3vw,30px)
+}
 .review.comparing p{margin:0 0 8px}
 [hidden]{display:none!important}
 </style>
@@ -67,7 +209,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;touc
 <body>
 <main>
 
-<h1>Sudoku 2.5</h1>
+<h1>Sudoku 2.6</h1>
 
 <div>
 <select id="games" aria-label="Gespeicherte Sudokus"></select>
@@ -86,11 +228,12 @@ canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;touc
 
 <section id="photoPanel" hidden>
 
-<p>Foto möglichst gerade aufnehmen. Tippe auf die vier äusseren Rasterecken in dieser Reihenfolge: oben links, oben rechts, unten rechts, unten links.</p>
+<p>Die vier blauen Eckpunkte mit dem Finger oder Apple Pencil auf die äusseren Rasterecken ziehen. Bei Bedarf Ecken neu wählen.</p>
 
 <div id="photoView">
 <img id="pic" alt="Sudoku-Foto">
 <canvas id="crop"></canvas>
+<canvas id="loupe" width="250" height="250" hidden></canvas>
 </div>
 
 <p id="progress" role="status"></p>
@@ -175,7 +318,7 @@ function save(){
  );
  }catch(e){
  q('status').textContent=
- 'Speicherung fehlgeschlagen: Speicher möglicherweise voll.';
+ 'Speicherung fehlgeschlagen. Speicher möglicherweise voll.';
  }
 }
 
@@ -238,8 +381,6 @@ function isEmpty(game){
  && !game.redoHistory.length;
 
 }
-
-// Leere Sudokus beim Start entfernen
 
 remember();
 
@@ -328,8 +469,6 @@ q('redo').onclick=()=>{
 
 };
 
-// Sudoku-Auswahl
-
 function menu(){
 
  q('games').replaceChildren(
@@ -341,8 +480,6 @@ function menu(){
  q('games').value=db.index;
 
 }
-
-// Eingabefelder
 
 function field(v,max,fn){
 
@@ -377,8 +514,6 @@ function field(v,max,fn){
  return e;
 
 }
-
-// Spielfeld aufbauen
 
 function build(){
 
@@ -472,8 +607,6 @@ function build(){
  buttons();
 
 }
-
-// Fehlende Zahlen
 
 function update(){
 
@@ -608,8 +741,6 @@ function refresh(){
 
 }
 
-// Neues Sudoku
-
 q('new').onclick=()=>{
 
  if(busy)return;
@@ -630,8 +761,6 @@ q('new').onclick=()=>{
  refresh();
 
 };
-
-// Originalzahlen übernehmen
 
 q('finish').onclick=()=>{
 
@@ -658,8 +787,6 @@ q('finish').onclick=()=>{
 
 };
 
-// Sudoku wechseln
-
 q('games').onchange=()=>{
 
  if(busy){
@@ -672,8 +799,6 @@ q('games').onchange=()=>{
  refresh();
 
 };
-
-// Neu starten
 
 q('reset').onclick=()=>{
 
@@ -703,8 +828,6 @@ q('yes').onclick=()=>{
 
 };
 
-// Sudoku löschen
-
 q('delete').onclick=()=>{
 
  if(busy)return;
@@ -733,30 +856,60 @@ q('delete').onclick=()=>{
 
 };
 
-// Fotoimport
+// FOTOIMPORT UND VERSCHIEBBARE ECKEN
 
 let corners=[];
 let url='';
+let dragging=-1;
+let activePointer=null;
+let dragOffset=[0,0];
 
 const pic=q('pic');
 const crop=q('crop');
 const cc=crop.getContext('2d');
+
+const loupe=q('loupe');
+const lc=loupe.getContext('2d');
+
+function validCorners(){
+
+ if(corners.length!==4)return false;
+
+ let signs=[];
+
+ for(let i=0;i<4;i++){
+
+ let a=corners[i];
+ let b=corners[(i+1)%4];
+ let c=corners[(i+2)%4];
+
+ let cross=
+ (b[0]-a[0])*(c[1]-b[1])-
+ (b[1]-a[1])*(c[0]-b[0]);
+
+ if(cross<.002)return false;
+
+ signs.push(cross);
+
+ }
+
+ return true;
+
+}
 
 function paintCorners(){
 
  crop.width=pic.clientWidth;
  crop.height=pic.clientHeight;
 
- cc.strokeStyle='#e22';
- cc.fillStyle='#e22';
+ cc.strokeStyle='#1768df';
  cc.lineWidth=2;
-
  cc.beginPath();
 
  corners.forEach((p,i)=>{
 
- const x=p[0]*crop.width;
- const y=p[1]*crop.height;
+ let x=p[0]*crop.width;
+ let y=p[1]*crop.height;
 
  if(i===0)cc.moveTo(x,y);
  else cc.lineTo(x,y);
@@ -767,24 +920,223 @@ function paintCorners(){
 
  cc.stroke();
 
- corners.forEach(p=>{
+ corners.forEach((p,i)=>{
+
+ let x=p[0]*crop.width;
+ let y=p[1]*crop.height;
 
  cc.beginPath();
 
  cc.arc(
- p[0]*crop.width,
- p[1]*crop.height,
- 5,0,Math.PI*2
+ x,y,
+ i===dragging?12:10,
+ 0,Math.PI*2
  );
 
+ cc.fillStyle='#1768df';
  cc.fill();
+
+ cc.strokeStyle='white';
+ cc.lineWidth=2;
+ cc.stroke();
+
+ cc.fillStyle='white';
+ cc.font='bold 11px system-ui';
+ cc.textAlign='center';
+ cc.textBaseline='middle';
+ cc.fillText(String(i+1),x,y);
 
  });
 
  q('scan').disabled=
- busy||corners.length!==4;
+ busy||!validCorners();
 
 }
+
+function pointerPosition(e){
+
+ const r=crop.getBoundingClientRect();
+
+ return [
+
+ Math.max(0,Math.min(
+ 1,(e.clientX-r.left)/r.width
+ )),
+
+ Math.max(0,Math.min(
+ 1,(e.clientY-r.top)/r.height
+ ))
+
+ ];
+
+}
+
+function showLoupe(p){
+
+ if(!pic.naturalWidth)return;
+
+ const x=p[0]*crop.width;
+ const y=p[1]*crop.height;
+
+ const sx=p[0]*pic.naturalWidth;
+ const sy=p[1]*pic.naturalHeight;
+
+ const sw=pic.naturalWidth/
+ Math.max(1,crop.width)*44;
+
+ const sh=pic.naturalHeight/
+ Math.max(1,crop.height)*44;
+
+ lc.fillStyle='white';
+ lc.fillRect(0,0,250,250);
+
+ lc.imageSmoothingEnabled=false;
+
+ lc.drawImage(
+ pic,
+ sx-sw/2,sy-sh/2,
+ sw,sh,
+ 0,0,250,250
+ );
+
+ lc.strokeStyle='#1768df';
+ lc.lineWidth=2;
+
+ lc.beginPath();
+ lc.moveTo(125,0);
+ lc.lineTo(125,250);
+ lc.moveTo(0,125);
+ lc.lineTo(250,125);
+ lc.stroke();
+
+ let left=Math.max(
+ 0,Math.min(
+ crop.width-131,
+ x-65
+ )
+ );
+
+ let top=y>145
+ ?y-145
+ :y+22;
+
+ loupe.style.left=left+'px';
+ loupe.style.top=top+'px';
+
+ loupe.hidden=false;
+
+}
+
+crop.onpointerdown=e=>{
+
+ if(busy||activePointer!==null)return;
+
+ e.preventDefault();
+
+ let p=pointerPosition(e);
+
+ let nearest=-1;
+ let distance=Infinity;
+
+ corners.forEach((c,i)=>{
+
+ let d=Math.hypot(
+ (c[0]-p[0])*crop.width,
+ (c[1]-p[1])*crop.height
+ );
+
+ if(d<distance){
+ distance=d;
+ nearest=i;
+ }
+
+ });
+
+ if(nearest>=0&&distance<35){
+
+ dragging=nearest;
+
+ dragOffset=[
+ corners[nearest][0]-p[0],
+ corners[nearest][1]-p[1]
+ ];
+
+ }else if(corners.length<4){
+
+ corners.push(p);
+
+ dragging=corners.length-1;
+
+ dragOffset=[0,0];
+
+ }else{
+
+ return;
+
+ }
+
+ activePointer=e.pointerId;
+
+ crop.setPointerCapture(e.pointerId);
+
+ paintCorners();
+ showLoupe(corners[dragging]);
+
+};
+
+crop.onpointermove=e=>{
+
+ if(
+ dragging<0||
+ e.pointerId!==activePointer||
+ busy
+ )return;
+
+ e.preventDefault();
+
+ let p=pointerPosition(e);
+
+ corners[dragging]=[
+
+ Math.max(0,Math.min(
+ 1,p[0]+dragOffset[0]
+ )),
+
+ Math.max(0,Math.min(
+ 1,p[1]+dragOffset[1]
+ ))
+
+ ];
+
+ paintCorners();
+
+ showLoupe(corners[dragging]);
+
+};
+
+function endDrag(e){
+
+ if(
+ activePointer!==null&&
+ e.pointerId!==activePointer
+ )return;
+
+ dragging=-1;
+ activePointer=null;
+ loupe.hidden=true;
+
+ paintCorners();
+
+ q('progress').textContent=
+ validCorners()
+ ?'Ecken kontrollieren. Danach Zahlen erkennen.'
+ :'Ecken im Uhrzeigersinn wählen: oben links, oben rechts, unten rechts, unten links.';
+
+}
+
+crop.onpointerup=endDrag;
+crop.onpointercancel=endDrag;
+crop.onlostpointercapture=endDrag;
 
 q('photo').onclick=()=>{
 
@@ -803,11 +1155,13 @@ q('file').onchange=()=>{
  url=URL.createObjectURL(f);
 
  corners=[];
+ dragging=-1;
+ activePointer=null;
 
  q('photoPanel').hidden=false;
 
  q('progress').textContent=
- 'Vier Rasterecken auswählen.';
+ 'Raster wird gesucht …';
 
  pic.onload=()=>{
 
@@ -830,28 +1184,20 @@ q('file').onchange=()=>{
 
 };
 
-crop.onpointerdown=e=>{
-
- if(busy||corners.length===4)return;
-
- const r=crop.getBoundingClientRect();
-
- corners.push([
- (e.clientX-r.left)/r.width,
- (e.clientY-r.top)/r.height
- ]);
-
- paintCorners();
-
-};
-
 q('corners').onclick=()=>{
 
  if(!busy){
 
  corners=[];
+ dragging=-1;
+ activePointer=null;
+
+ loupe.hidden=true;
 
  paintCorners();
+
+ q('progress').textContent=
+ 'Vier Ecken wählen: oben links, oben rechts, unten rechts, unten links.';
 
  }
 
@@ -859,7 +1205,12 @@ q('corners').onclick=()=>{
 
 q('cancelPhoto').onclick=()=>{
 
- if(!busy)q('photoPanel').hidden=true;
+ if(!busy){
+
+ q('photoPanel').hidden=true;
+ loupe.hidden=true;
+
+ }
 
 };
 
@@ -869,7 +1220,7 @@ new ResizeObserver(()=>{
 
 }).observe(pic);
 
-// OCR laden
+// OCR-BIBLIOTHEK
 
 async function loadOCR(){
 
@@ -894,7 +1245,7 @@ async function loadOCR(){
 
 }
 
-// Automatische Rastererkennung
+// AUTOMATISCHE RASTERERKENNUNG
 
 function autoCorners(){
 
@@ -928,7 +1279,11 @@ function autoCorners(){
 
  let p=4*(j*w+i);
 
- return (d[p]+d[p+1]+d[p+2])/3<95;
+ return (
+ .299*d[p]+
+ .587*d[p+1]+
+ .114*d[p+2]
+ )<105;
 
  };
 
@@ -1035,14 +1390,23 @@ function autoCorners(){
  corners=best;
 
  q('progress').textContent=
- 'Rastervorschlag: Ecken kontrollieren oder neu wählen.';
+ 'Raster gefunden. Blaue Eckpunkte bei Bedarf verschieben.';
 
  }else{
 
- corners=[];
+ let side=Math.min(w,h)*.85;
+
+ let l=(w-side)/2/w;
+ let r=(w+side)/2/w;
+ let t=(h-side)/2/h;
+ let b=(h+side)/2/h;
+
+ corners=[
+ [l,t],[r,t],[r,b],[l,b]
+ ];
 
  q('progress').textContent=
- 'Bitte vier Rasterecken manuell auswählen.';
+ 'Raster nicht automatisch gefunden. Die vier blauen Eckpunkte passend ziehen.';
 
  }
 
@@ -1052,7 +1416,7 @@ function autoCorners(){
 
 q('autoCorners').onclick=autoCorners;
 
-// Perspektivische Entzerrung
+// PERSPEKTIVISCHE ENTZERRUNG
 
 function warp(points,u,v){
 
@@ -1091,12 +1455,19 @@ function rectify(){
 
  let src=document.createElement('canvas');
 
- src.width=pic.naturalWidth;
- src.height=pic.naturalHeight;
+ let scale=Math.min(
+ 1,2400/Math.max(
+ pic.naturalWidth,
+ pic.naturalHeight
+ )
+ );
+
+ src.width=Math.round(pic.naturalWidth*scale);
+ src.height=Math.round(pic.naturalHeight*scale);
 
  let sc=src.getContext('2d');
 
- sc.drawImage(pic,0,0);
+ sc.drawImage(pic,0,0,src.width,src.height);
 
  let p=sc.getImageData(
  0,0,src.width,src.height
@@ -1143,37 +1514,45 @@ function rectify(){
 
 }
 
-// Verbesserte Ziffernaufbereitung
+// ZIFFERNAUFBEREITUNG
+// Schwarze und farbige Ziffern
 
 function prepare(rect,r,c,offset=0){
 
+ const W=80;
+
  const p=rect.getContext('2d').getImageData(
- c*100+12,
- r*100+12,
- 76,76
+ c*100+10,
+ r*100+10,
+ W,W
  ).data;
 
- const W=76;
-
  const gray=[];
-
  const hist=Array(256).fill(0);
 
  for(let i=0;i<p.length;i+=4){
 
+ let red=p[i];
+ let green=p[i+1];
+ let blue=p[i+2];
+
+ let lum=
+ .299*red+
+ .587*green+
+ .114*blue;
+
+ let low=Math.min(red,green,blue);
+ let high=Math.max(red,green,blue);
+
+ let saturation=high-low;
+
  let z=Math.round(
- .299*p[i]+
- .587*p[i+1]+
- .114*p[i+2]
+ saturation>45
+ ?Math.min(lum,low+20)
+ :lum
  );
 
- if(
- p[i+2]>p[i]*1.25&&
- p[i+2]>p[i+1]*1.1
- )z=255;
-
  gray.push(z);
-
  hist[z]++;
 
  }
@@ -1192,7 +1571,6 @@ function prepare(rect,r,c,offset=0){
  for(let i=0;i<256;i++){
 
  w+=hist[i];
-
  vsum+=i*hist[i];
 
  if(!w||w===total)continue;
@@ -1203,7 +1581,6 @@ function prepare(rect,r,c,offset=0){
  if(v>best){
 
  best=v;
-
  t=i;
 
  }
@@ -1227,7 +1604,6 @@ function prepare(rect,r,c,offset=0){
  if(!mask[i]||seen[i])continue;
 
  let stack=[i];
-
  let pts=[];
 
  let x0=W,y0=W,x1=0,y1=0;
@@ -1239,7 +1615,6 @@ function prepare(rect,r,c,offset=0){
  let j=stack.pop();
 
  let x=j%W;
-
  let y=Math.floor(j/W);
 
  pts.push(j);
@@ -1263,7 +1638,6 @@ function prepare(rect,r,c,offset=0){
  ){
 
  seen[k]=1;
-
  stack.push(k);
 
  }
@@ -1273,17 +1647,16 @@ function prepare(rect,r,c,offset=0){
  }
 
  let h=y1-y0+1;
-
  let ww=x1-x0+1;
 
  if(
- pts.length>=45&&
- h>=18&&
- ww>=5&&
- h<=65&&
- ww<=55&&
- Math.abs((x0+x1)/2-W/2)<18&&
- Math.abs((y0+y1)/2-W/2)<18
+ pts.length>=35&&
+ h>=16&&
+ ww>=4&&
+ h<=74&&
+ ww<=65&&
+ Math.abs((x0+x1)/2-W/2)<20&&
+ Math.abs((y0+y1)/2-W/2)<20
  ){
 
  parts.push({
@@ -1309,7 +1682,6 @@ function prepare(rect,r,c,offset=0){
  let tc=tile.getContext('2d');
 
  tc.fillStyle='white';
-
  tc.fillRect(0,0,160,160);
 
  let scale=100/Math.max(
@@ -1342,32 +1714,72 @@ function prepare(rect,r,c,offset=0){
 
 }
 
-// Vergleichsvorlagen erstellen
+// NORMIERTE ZIFFERNSIGNATUR
 
 function signature(tile){
+
+ const ctx=tile.getContext('2d');
+
+ const w=tile.width;
+ const h=tile.height;
+
+ const p=ctx.getImageData(0,0,w,h).data;
+
+ let x0=w,y0=h,x1=-1,y1=-1;
+
+ for(let y=0;y<h;y++)
+ for(let x=0;x<w;x++){
+
+ if(p[4*(y*w+x)]<150){
+
+ x0=Math.min(x0,x);
+ x1=Math.max(x1,x);
+ y0=Math.min(y0,y);
+ y1=Math.max(y1,y);
+
+ }
+
+ }
+
+ if(x1<x0)return null;
 
  const c=document.createElement('canvas');
 
  c.width=c.height=32;
 
- const ctx=c.getContext('2d');
+ const cx=c.getContext('2d');
 
- ctx.drawImage(tile,0,0,32,32);
+ cx.fillStyle='white';
+ cx.fillRect(0,0,32,32);
 
- const p=ctx.getImageData(
+ let ww=x1-x0+1;
+ let hh=y1-y0+1;
+
+ let scale=26/Math.max(ww,hh);
+
+ cx.drawImage(
+ tile,
+ x0,y0,ww,hh,
+ (32-ww*scale)/2,
+ (32-hh*scale)/2,
+ ww*scale,
+ hh*scale
+ );
+
+ const data=cx.getImageData(
  0,0,32,32
  ).data;
 
  return Array.from(
  {length:1024},
- (_,i)=>1-p[i*4]/255
+ (_,i)=>1-data[i*4]/255
  );
 
 }
 
-// Ähnlichkeit zweier Ziffern
-
 function distance(a,b){
+
+ if(!a||!b)return 1;
 
  let d=0;
  let u=0;
@@ -1375,7 +1787,6 @@ function distance(a,b){
  for(let i=0;i<a.length;i++){
 
  d+=Math.abs(a[i]-b[i]);
-
  u+=Math.max(a[i],b[i]);
 
  }
@@ -1384,23 +1795,191 @@ function distance(a,b){
 
 }
 
-// Mehrfache Erkennung mit verschiedenen Kontrasten
+// SCHRIFTVORLAGEN 1 BIS 9
 
-async function recognizeCell(worker,rect,r,c){
+function makeTemplates(){
+
+ const out=[];
+
+ const fonts=[
+ 'Arial',
+ 'Helvetica',
+ 'Verdana',
+ 'Georgia',
+ 'Times New Roman',
+ 'system-ui'
+ ];
+
+ for(const n of digits)
+ for(const font of fonts)
+ for(const weight of [400,600,700,900]){
+
+ let c=document.createElement('canvas');
+
+ c.width=c.height=160;
+
+ let ctx=c.getContext('2d');
+
+ ctx.fillStyle='white';
+ ctx.fillRect(0,0,160,160);
+
+ ctx.fillStyle='black';
+
+ ctx.font=weight+' 112px '+font;
+
+ ctx.textAlign='center';
+ ctx.textBaseline='middle';
+
+ ctx.fillText(n,80,80);
+
+ let shape=signature(c);
+
+ if(shape){
+
+ out.push({
+ n,shape
+ });
+
+ }
+
+ }
+
+ return out;
+
+}
+
+// GEOMETRISCHE ERKENNUNG
+// Geschlossene Innenflächen
+
+function countHoles(tile){
+
+ const w=tile.width;
+ const h=tile.height;
+
+ const data=tile.getContext('2d')
+ .getImageData(0,0,w,h).data;
+
+ const seen=new Uint8Array(w*h);
+
+ let holes=[];
+
+ for(let i=0;i<w*h;i++){
+
+ if(seen[i]||data[i*4]<160)continue;
+
+ let stack=[i];
+
+ seen[i]=1;
+
+ let size=0;
+ let border=false;
+ let sumY=0;
+
+ while(stack.length){
+
+ let j=stack.pop();
+
+ let x=j%w;
+ let y=Math.floor(j/w);
+
+ size++;
+ sumY+=y;
+
+ if(
+ x===0||y===0||
+ x===w-1||y===h-1
+ )border=true;
+
+ for(const [a,b] of [
+ [x-1,y],
+ [x+1,y],
+ [x,y-1],
+ [x,y+1]
+ ]){
+
+ if(a<0||b<0||a>=w||b>=h)
+ continue;
+
+ let k=b*w+a;
+
+ if(!seen[k]&&data[k*4]>=160){
+
+ seen[k]=1;
+ stack.push(k);
+
+ }
+
+ }
+
+ }
+
+ if(!border&&size>=25){
+
+ holes.push({
+ size,
+ y:sumY/size
+ });
+
+ }
+
+ }
+
+ return holes;
+
+}
+
+function matchTemplates(shape,templates){
+
+ let scores={};
+
+ for(const t of templates){
+
+ let d=distance(shape,t.shape);
+
+ scores[t.n]=Math.min(
+ scores[t.n]??1,d
+ );
+
+ }
+
+ return Object.entries(scores)
+ .sort((a,b)=>a[1]-b[1]);
+
+}
+
+// MEHRSTUFIGE ZAHLENERKENNUNG
+
+async function recognizeCell(
+ worker,rect,r,c,templates
+ ){
 
  let attempts=[];
-
- let tile=null;
+ let shapes=[];
+ let eights=0;
 
  for(const offset of [0,-18,18]){
 
- const t=prepare(rect,r,c,offset);
+ const tile=prepare(rect,r,c,offset);
 
- if(!t)continue;
+ if(!tile)continue;
 
- if(!tile)tile=t;
+ let shape=signature(tile);
 
- const result=await worker.recognize(t);
+ if(shape)shapes.push(shape);
+
+ let holes=countHoles(tile);
+
+ if(holes.length===2){
+
+ let gap=Math.abs(
+ holes[0].y-holes[1].y
+ );
+
+ if(gap>12)eights++;
+
+ }
+
+ const result=await worker.recognize(tile);
 
  const n=result.data.text.trim();
 
@@ -1409,12 +1988,27 @@ async function recognizeCell(worker,rect,r,c){
  if(/^[1-9]$/.test(n)){
 
  attempts.push({
- n,confidence
+ n,confidence,shape
  });
 
- if(confidence>=90&&offset===0)break;
+ }
+
+ if(
+ confidence>=92&&
+ /^[1-9]$/.test(n)&&
+ (holes.length!==2||n==='8')
+ )break;
 
  }
+
+ if(!shapes.length){
+
+ return {
+ n:'0',
+ confidence:0,
+ shape:null,
+ ambiguous:false
+ };
 
  }
 
@@ -1424,32 +2018,97 @@ async function recognizeCell(worker,rect,r,c){
 
  let best=attempts[0];
 
- return {
+ let shape=best?.shape||shapes[0];
 
- n:best?.n||'0',
+ let n=best?.n||'0';
 
- confidence:best?.confidence||0,
+ let confidence=best?.confidence||0;
 
- shape:tile?signature(tile):null,
+ let ambiguous=attempts.some(
+ a=>a.n!==n&&a.confidence>=60
+ );
 
- ambiguous:attempts.some(
- a=>a.n!==best?.n&&a.confidence>=60
+ let ranked=matchTemplates(shape,templates);
+
+ let first=ranked[0];
+ let second=ranked[1];
+
+ let margin=first&&second
+ ?second[1]-first[1]
+ :0;
+
+ // Zwei übereinanderliegende Innenflächen
+ // sind ein zusätzlicher Hinweis auf die 8.
+
+ if(
+ eights>=1&&
+ (
+ n==='0'||
+ confidence<80||
+ (first&&first[0]==='8')
  )
+ ){
 
+ if(n!=='8')ambiguous=true;
+
+ n='8';
+
+ confidence=Math.max(confidence,65);
+
+ }
+
+ // Schriftvorlagen als zusätzliche Hilfe
+
+ if(
+ n==='0'||
+ confidence<65
+ ){
+
+ if(
+ first&&second&&
+ first[1]<.36&&
+ margin>.055
+ ){
+
+ n=first[0];
+ confidence=65;
+ ambiguous=true;
+
+ }
+
+ }
+
+ if(
+ first&&
+ first[0]!==n&&
+ first[1]<.30&&
+ margin>.08
+ ){
+
+ ambiguous=true;
+
+ }
+
+ return {
+ n,
+ confidence,
+ shape,
+ ambiguous
  };
 
 }
 
-// Foto erkennen
+// FOTO ERKENNEN
 
 q('scan').onclick=async()=>{
 
- if(busy||corners.length!==4)return;
+ if(busy||!validCorners())return;
 
  busy=true;
 
- paintCorners();
+ loupe.hidden=true;
 
+ paintCorners();
  buttons();
 
  let worker;
@@ -1460,6 +2119,11 @@ q('scan').onclick=async()=>{
  'Bild wird entzerrt …';
 
  let rect=rectify();
+
+ q('progress').textContent=
+ 'Ziffernvorlagen werden vorbereitet …';
+
+ let templates=makeTemplates();
 
  q('progress').textContent=
  'OCR wird geladen …';
@@ -1484,7 +2148,11 @@ q('scan').onclick=async()=>{
  for(let c=0;c<9;c++){
 
  cells.push(
- await recognizeCell(worker,rect,r,c)
+
+ await recognizeCell(
+ worker,rect,r,c,templates
+ )
+
  );
 
  q('progress').textContent=
@@ -1495,8 +2163,9 @@ q('scan').onclick=async()=>{
  q('progress').textContent=
  'Unsichere Ziffern werden verglichen …';
 
- const templates=cells.filter(
+ const localTemplates=cells.filter(
  x=>x.shape&&
+ x.n!=='0'&&
  x.confidence>=85&&
  !x.ambiguous
  );
@@ -1512,20 +2181,9 @@ q('scan').onclick=async()=>{
  (x.confidence<80||x.ambiguous)
  ){
 
- let scores={};
-
- for(const t of templates){
-
- let d=distance(x.shape,t.shape);
-
- scores[t.n]=Math.min(
- scores[t.n]??1,d
+ let ranked=matchTemplates(
+ x.shape,localTemplates
  );
-
- }
-
- let ranked=Object.entries(scores)
- .sort((a,b)=>a[1]-b[1]);
 
  if(
  ranked.length>=2&&
@@ -1544,6 +2202,10 @@ q('scan').onclick=async()=>{
  out.push(n);
 
  }
+
+ const recognized=out.filter(
+ n=>n!=='0'
+ ).length;
 
  if(!isEmpty(g)){
 
@@ -1564,19 +2226,29 @@ q('scan').onclick=async()=>{
  g.uncertain=uncertain;
 
  g.undoHistory=[];
-
  g.redoHistory=[];
 
  g.reference=rect.toDataURL(
- 'image/jpeg',.65
+ 'image/jpeg',.75
  );
 
  refresh();
 
  q('photoPanel').hidden=true;
 
+ if(recognized===0){
+
  q('status').textContent=
- 'Alle Felder mit dem Original vergleichen. Gelb: unsichere Erkennung. Danach Originalzahlen übernehmen.';
+ 'WARNUNG: Keine Ziffer erkannt. Originalzahlen manuell eingeben oder Foto erneut importieren und Rasterecken kontrollieren.';
+
+ }else{
+
+ q('status').textContent=
+ recognized+' Ziffern erkannt. '+
+ uncertain.length+' unsichere Felder. '+
+ 'Alle Zahlen mit dem Original vergleichen. Danach Originalzahlen übernehmen.';
+
+ }
 
  }catch(e){
 
@@ -1598,14 +2270,13 @@ q('scan').onclick=async()=>{
  busy=false;
 
  paintCorners();
-
  buttons();
 
  }
 
 };
 
-// App starten
+// APP STARTEN
 
 refresh();
 

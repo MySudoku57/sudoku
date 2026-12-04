@@ -6,9 +6,10 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Sudoku">
-<title>Sudoku 2.7</title>
+<title>Sudoku 2.8</title>
 <link rel="icon" href="icon.png">
 <link rel="apple-touch-icon" href="icon.png">
+
 <style>
 body{
  font:16px system-ui;
@@ -64,11 +65,20 @@ button:disabled{opacity:.45}
 .cell.single{background:#e1f2df}
 .cell.unique{background:#fff0bf}
 .cell.dead{background:#ffd5d5}
+.cell.blocked{background:#ffe9e9}
 .cell.conflict{
  background:#ffd5d5;
  color:#a40000
 }
-.cell.conflict input{color:#a40000}
+.cell.cause{
+ background:#ffb8b8;
+ box-shadow:inset 0 0 0 3px #d00000;
+ color:#a40000
+}
+.cell.conflict input,
+.cell.cause input{
+ color:#a40000
+}
 .cell.uncertain{
  box-shadow:inset 0 0 0 2px #d99b24
 }
@@ -78,6 +88,13 @@ button:disabled{opacity:.45}
 .cell input{
  position:relative;
  z-index:2
+}
+.errorOutline{
+ position:absolute;
+ box-sizing:border-box;
+ border:3px solid #d00000;
+ pointer-events:none;
+ z-index:5
 }
 .candidates{
  position:absolute;
@@ -159,7 +176,9 @@ input:focus{
 }
 #errors{
  color:#a40000;
- font-weight:600
+ font-weight:600;
+ white-space:pre-line;
+ line-height:1.5
 }
 #solved{
  color:#246b35;
@@ -246,10 +265,11 @@ input:focus{
 [hidden]{display:none!important}
 </style>
 </head>
+
 <body>
 <main>
 
-<h1>Sudoku 2.7</h1>
+<h1>Sudoku 2.8</h1>
 
 <div>
 <select id="games" aria-label="Gespeicherte Sudokus"></select>
@@ -274,7 +294,7 @@ input:focus{
 <div id="legend" hidden>
 <span style="background:#e1f2df;padding:3px">Grün: eindeutiges Feld</span>
 <span style="background:#fff0bf;padding:3px">Gelb: eindeutige Position</span>
-<span style="background:#ffd5d5;padding:3px">Rot: keine Möglichkeit</span>
+<span style="background:#ffd5d5;padding:3px">Rot: Widerspruch</span>
 </div>
 
 <p id="hintText" hidden></p>
@@ -306,6 +326,8 @@ Alle eigenen Einträge und Notizen dieses Sudokus löschen?
 
 <p id="solved" hidden>Sudoku erfolgreich gelöst!</p>
 
+<p id="errors" role="status"></p>
+
 <div class="review">
 
 <div id="reference" hidden>
@@ -327,7 +349,6 @@ Alle eigenen Einträge und Notizen dieses Sudokus löschen?
 </div>
 </div>
 
-<p id="errors" role="status"></p>
 <p id="status"></p>
 
 </main>
@@ -448,8 +469,6 @@ const before=db.games.length;
 
 db.games=db.games.filter(game=>!isEmpty(game));
 
-const removed=before-db.games.length;
-
 if(!db.games.length){
 
  if(selected&&isEmpty(selected)){
@@ -474,16 +493,22 @@ const groups=[];
 for(let i=0;i<9;i++){
 
  groups.push({
+ type:'row',
+ index:i,
  label:'Zeile '+(i+1),
  ids:Array.from({length:9},(_,j)=>i*9+j)
  });
 
  groups.push({
+ type:'col',
+ index:i,
  label:'Spalte '+(i+1),
  ids:Array.from({length:9},(_,j)=>j*9+i)
  });
 
  groups.push({
+ type:'block',
+ index:i,
  label:'Block '+(i+1),
  ids:Array.from({length:9},(_,j)=>
  (Math.floor(i/3)*3+Math.floor(j/3))*9+
@@ -496,6 +521,38 @@ const cellGroups=Array.from(
  {length:81},
  (_,i)=>groups.filter(group=>group.ids.includes(i))
 );
+
+const peers=cellGroups.map((list,i)=>
+ [...new Set(list.flatMap(group=>group.ids))]
+ .filter(j=>j!==i)
+);
+
+function position(i){
+
+ return 'Zeile '+(Math.floor(i/9)+1)+
+ ', Spalte '+(i%9+1);
+
+}
+
+function groupName(group){
+
+ if(group.type!=='block')return group.label;
+
+ const names=[
+ 'oben links',
+ 'oben Mitte',
+ 'oben rechts',
+ 'Mitte links',
+ 'Mitte',
+ 'Mitte rechts',
+ 'unten links',
+ 'unten Mitte',
+ 'unten rechts'
+ ];
+
+ return group.label+' ('+names[group.index]+')';
+
+}
 
 // UNDO UND REDO
 
@@ -634,23 +691,13 @@ q('help').onclick=()=>{
 
 // MÖGLICHE ZAHLEN JE FELD
 
-function getCandidates(i){
+function getCandidates(i,values=g.values){
 
- if(g.values[i]!=='0')return [];
+ if(values[i]!=='0')return [];
 
- const used=new Set();
-
- for(const group of cellGroups[i]){
-
- for(const j of group.ids){
-
- if(g.values[j]!=='0'){
- used.add(g.values[j]);
- }
-
- }
-
- }
+ const used=new Set(
+ peers[i].map(j=>values[j])
+ );
 
  return [...digits].filter(
  n=>!used.has(n)
@@ -658,22 +705,24 @@ function getCandidates(i){
 
 }
 
-// EINDEUTIGE POSITIONEN
+// ANALYSE ALLER FELDER UND GRUPPEN
 
-function analyze(){
+function analyze(values=g.values){
 
  const candidates=Array.from(
  {length:81},
- (_,i)=>getCandidates(i)
+ (_,i)=>getCandidates(i,values)
  );
 
  const singles=[];
  const unique=[];
  const dead=[];
+ const blocked=[];
+ const duplicates=[];
 
  for(let i=0;i<81;i++){
 
- if(g.values[i]!=='0')continue;
+ if(values[i]!=='0')continue;
 
  if(candidates[i].length===0){
 
@@ -694,15 +743,33 @@ function analyze(){
 
  for(const n of digits){
 
- if(group.ids.some(
- i=>g.values[i]===n
- ))continue;
+ const hits=group.ids.filter(
+ i=>values[i]===n
+ );
+
+ if(hits.length>1){
+
+ duplicates.push({
+ group,n,hits
+ });
+
+ continue;
+
+ }
+
+ if(hits.length===1)continue;
 
  const positions=group.ids.filter(
  i=>candidates[i].includes(n)
  );
 
- if(positions.length===1){
+ if(positions.length===0){
+
+ blocked.push({
+ group,n
+ });
+
+ }else if(positions.length===1){
 
  unique.push({
  i:positions[0],
@@ -720,23 +787,354 @@ function analyze(){
  candidates,
  singles,
  unique,
- dead
+ dead,
+ blocked,
+ duplicates
  };
 
 }
 
-// KANDIDATEN IM SPIELFELD ANZEIGEN
+// NEU: WIDERSPRÜCHE EINDEUTIG IDENTIFIZIEREN
 
-function renderHelp(){
+function errorKeys(a){
+
+ const keys=new Set();
+
+ for(const i of a.dead){
+
+ keys.add('dead:'+i);
+
+ }
+
+ for(const b of a.blocked){
+
+ keys.add(
+ 'blocked:'+b.group.type+
+ ':'+b.group.index+
+ ':'+b.n
+ );
+
+ }
+
+ for(const d of a.duplicates){
+
+ keys.add(
+ 'duplicate:'+d.group.type+
+ ':'+d.group.index+
+ ':'+d.n
+ );
+
+ }
+
+ return keys;
+
+}
+
+// NEU: URSPRUNG IM UNDO-VERLAUF SUCHEN
+
+function findOrigins(currentAnalysis){
+
+ const currentKeys=errorKeys(currentAnalysis);
+
+ if(!currentKeys.size)return [];
+
+ const states=g.undoHistory
+ .filter(s=>
+ Array.isArray(s?.values)&&
+ s.values.length===81
+ )
+ .map(s=>s.values.map(String));
+
+ states.push(g.values.slice());
+
+ const unresolved=new Set(currentKeys);
+ const found=new Map();
+
+ for(let k=states.length-1;k>0;k--){
+
+ if(!unresolved.size)break;
+
+ const after=states[k];
+ const previous=states[k-1];
+
+ const changes=[];
+
+ for(let i=0;i<81;i++){
+
+ if(after[i]!==previous[i]){
+ changes.push(i);
+ }
+
+ }
+
+ if(!changes.length)continue;
+
+ const previousKeys=errorKeys(
+ analyze(previous)
+ );
+
+ for(const key of [...unresolved]){
+
+ if(previousKeys.has(key))continue;
+
+ unresolved.delete(key);
+
+ // Nur einzelne nachvollziehbare Eingaben
+ // als Auslöser kennzeichnen.
+
+ if(changes.length!==1)continue;
+
+ const i=changes[0];
+
+ if(g.original[i]!=='0')continue;
+
+ if(after[i]==='0')continue;
+
+ if(g.values[i]!==after[i])continue;
+
+ // Gegenprobe:
+ // Verschwindet der Widerspruch auch
+ // im aktuellen Zustand ohne diese Zahl?
+
+ const test=g.values.slice();
+
+ test[i]=previous[i];
+
+ const testKeys=errorKeys(
+ analyze(test)
+ );
+
+ if(testKeys.has(key))continue;
+
+ if(!found.has(i)){
+
+ found.set(i,{
+ i,
+ n:after[i],
+ keys:[]
+ });
+
+ }
+
+ found.get(i).keys.push(key);
+
+ }
+
+ }
+
+ return [...found.values()];
+
+}
+
+// NEU: BETROFFENE BEREICHE UMRANDEN
+
+function outlineGroup(group){
+
+ const el=document.createElement('div');
+
+ el.className='errorOutline';
+
+ let row,col,height,width;
+
+ if(group.type==='row'){
+
+ row=group.index;
+ col=0;
+ height=1;
+ width=9;
+
+ }else if(group.type==='col'){
+
+ row=0;
+ col=group.index;
+ height=9;
+ width=1;
+
+ }else{
+
+ row=Math.floor(group.index/3)*3;
+ col=group.index%3*3;
+ height=3;
+ width=3;
+
+ }
+
+ el.style.top=(row*100/9)+'%';
+ el.style.left=(col*100/9)+'%';
+ el.style.height=(height*100/9)+'%';
+ el.style.width=(width*100/9)+'%';
+
+ q('grid').append(el);
+
+}
+
+// ERWEITERTE FEHLERKONTROLLE
+
+function checkConflicts(a=analyze()){
 
  const cells=Array.from(
- q('grid').children
+ q('grid').querySelectorAll('.cell')
+ );
+
+ q('grid')
+ .querySelectorAll('.errorOutline')
+ .forEach(e=>e.remove());
+
+ cells.forEach(c=>{
+
+ c.classList.remove(
+ 'conflict',
+ 'complete',
+ 'blocked',
+ 'cause',
+ 'dead'
+ );
+
+ });
+
+ const messages=[];
+ const bad=new Set();
+ const blockedCells=new Set();
+ const outlined=new Set();
+ const complete=new Set();
+
+ for(const d of a.duplicates){
+
+ d.hits.forEach(i=>bad.add(i));
+
+ messages.push(
+ 'Zahl '+d.n+' doppelt: '+d.group.label+'.'
+ );
+
+ }
+
+ for(const i of a.dead){
+
+ cells[i]?.classList.add('dead');
+
+ messages.push(
+ position(i)+
+ ': Keine Zahl mehr möglich.'
+ );
+
+ }
+
+ for(const b of a.blocked){
+
+ messages.push(
+ 'Zahl '+b.n+
+ ' kann in '+groupName(b.group)+
+ ' nicht mehr eingesetzt werden.'
+ );
+
+ b.group.ids.forEach(
+ i=>blockedCells.add(i)
+ );
+
+ const key=
+ b.group.type+':'+b.group.index;
+
+ if(!outlined.has(key)){
+
+ outlined.add(key);
+
+ outlineGroup(b.group);
+
+ }
+
+ }
+
+ const hasError=
+ a.duplicates.length>0||
+ a.dead.length>0||
+ a.blocked.length>0;
+
+ if(!editing){
+
+ for(const n of digits){
+
+ if(groups.every(group=>
+ group.ids.filter(
+ i=>g.values[i]===n
+ ).length===1)){
+
+ complete.add(n);
+
+ }
+
+ }
+
+ }
+
+ cells.forEach((c,i)=>{
+
+ c.classList.toggle(
+ 'complete',
+ !bad.has(i)&&complete.has(g.values[i])
+ );
+
+ c.classList.toggle(
+ 'blocked',
+ blockedCells.has(i)
+ );
+
+ c.classList.toggle(
+ 'conflict',
+ bad.has(i)
+ );
+
+ });
+
+ if(hasError&&!editing){
+
+ const origins=findOrigins(a);
+
+ if(origins.length){
+
+ for(const origin of origins){
+
+ cells[origin.i]?.classList.add('cause');
+
+ messages.push(
+ 'Auslösende Eingabe laut Verlauf: '+
+ 'Zahl '+origin.n+' in '+
+ position(origin.i)+'.'
+ );
+
+ }
+
+ }else{
+
+ messages.push(
+ 'Auslösende Eingabe nicht eindeutig feststellbar. Frühere Eingaben überprüfen.'
+ );
+
+ }
+
+ }
+
+ q('errors').textContent=
+ messages.join('\n');
+
+ q('solved').hidden=
+ editing||complete.size!==9||hasError;
+
+ return hasError;
+
+}
+
+// KANDIDATEN IM SPIELFELD
+
+function renderHelp(a,hasError){
+
+ const cells=Array.from(
+ q('grid').querySelectorAll('.cell')
  );
 
  cells.forEach(c=>{
 
  c.classList.remove(
- 'single','unique','dead'
+ 'single','unique'
  );
 
  c.querySelector('.candidates')?.remove();
@@ -744,12 +1142,6 @@ function renderHelp(){
  });
 
  if(editing||!db.helpEnabled)return;
-
- const a=analyze();
-
- const conflict=cells.some(
- c=>c.classList.contains('conflict')
- );
 
  for(let i=0;i<81;i++){
 
@@ -761,7 +1153,7 @@ function renderHelp(){
 
  const forced=new Set();
 
- if(!conflict&&!a.dead.length){
+ if(!hasError){
 
  for(const u of a.unique){
 
@@ -783,13 +1175,7 @@ function renderHelp(){
 
  }
 
- if(possible.length===0){
-
- c.classList.add('dead');
-
- continue;
-
- }
+ if(possible.length===0)continue;
 
  const mini=document.createElement('div');
 
@@ -833,32 +1219,19 @@ q('hint').onclick=()=>{
 
  q('hintText').hidden=false;
 
- if(checkConflicts()){
-
- q('hintText').textContent=
- 'Zuerst die rot markierten doppelten Zahlen korrigieren.';
-
- return;
-
- }
-
  const a=analyze();
 
- if(a.dead.length){
-
- hintIndex=a.dead[0];
-
- q('grid').children[hintIndex]
- .classList.add('hint');
+ if(checkConflicts(a)){
 
  q('hintText').textContent=
- 'In Zeile '+(Math.floor(hintIndex/9)+1)+
- ', Spalte '+(hintIndex%9+1)+
- ' ist keine Zahl mehr möglich. Frühere Eingaben überprüfen.';
+ 'Zuerst die rot markierten Widersprüche korrigieren.';
 
  return;
 
  }
+
+ const cells=q('grid')
+ .querySelectorAll('.cell');
 
  if(a.singles.length){
 
@@ -866,12 +1239,10 @@ q('hint').onclick=()=>{
 
  hintIndex=h.i;
 
- q('grid').children[h.i]
- .classList.add('hint');
+ cells[h.i].classList.add('hint');
 
  q('hintText').textContent=
- 'Zeile '+(Math.floor(h.i/9)+1)+
- ', Spalte '+(h.i%9+1)+
+ position(h.i)+
  ': Nur die Zahl '+h.n+
  ' ist möglich. Alle anderen Zahlen sind bereits in der Zeile, Spalte oder im Block vorhanden.';
 
@@ -885,12 +1256,10 @@ q('hint').onclick=()=>{
 
  hintIndex=h.i;
 
- q('grid').children[h.i]
- .classList.add('hint');
+ cells[h.i].classList.add('hint');
 
  q('hintText').textContent=
- 'Zeile '+(Math.floor(h.i/9)+1)+
- ', Spalte '+(h.i%9+1)+
+ position(h.i)+
  ': Die Zahl '+h.n+
  ' kann in '+h.label+
  ' nur an dieser Position stehen.';
@@ -948,7 +1317,13 @@ function field(v,max,fn){
 
  fn(e.value);
 
+ // Verlauf zuerst speichern,
+ // damit die neue Eingabe bereits
+ // bei der Fehlerprüfung bekannt ist.
+
  record(old);
+
+ update();
 
  };
 
@@ -1011,15 +1386,12 @@ function build(){
 
  c.classList.remove('uncertain');
 
- update();
-
  }
  );
 
  input.setAttribute(
  'aria-label',
- 'Zeile '+(Math.floor(i/9)+1)+
- ', Spalte '+(i%9+1)
+ position(i)
  );
 
  c.append(input);
@@ -1080,83 +1452,13 @@ function update(){
 
  }
 
- const bad=checkConflicts();
+ const a=analyze();
 
- renderHelp();
+ const bad=checkConflicts(a);
+
+ renderHelp(a,bad);
 
  return bad;
-
-}
-
-// FEHLERKONTROLLE UND GRÜNE MARKIERUNGEN
-
-function checkConflicts(){
-
- let bad=new Set();
- let messages=new Set();
- let complete=new Set();
-
- for(const group of groups){
-
- for(const n of digits){
-
- let hits=group.ids.filter(
- i=>g.values[i]===n
- );
-
- if(hits.length>1){
-
- hits.forEach(i=>bad.add(i));
-
- messages.add(
- 'Zahl '+n+' doppelt: '+group.label
- );
-
- }
-
- }
-
- }
-
- if(!editing){
-
- for(const n of digits){
-
- if(groups.every(group=>
- group.ids.filter(
- i=>g.values[i]===n
- ).length===1)){
-
- complete.add(n);
-
- }
-
- }
-
- }
-
- Array.from(q('grid').children)
- .forEach((c,i)=>{
-
- c.classList.toggle(
- 'conflict',
- bad.has(i)
- );
-
- c.classList.toggle(
- 'complete',
- !bad.has(i)&&complete.has(g.values[i])
- );
-
- });
-
- q('errors').textContent=
- [...messages].join(' · ');
-
- q('solved').hidden=
- editing||complete.size!==9||bad.size>0;
-
- return bad.size>0;
 
 }
 
@@ -1176,7 +1478,7 @@ function refresh(){
 
  q('status').textContent=editing
  ?'Originalzahlen kontrollieren und übernehmen.'
- :'Vollständig platzierte Zahlen werden automatisch grün hinterlegt.';
+ :'Erweiterte Fehlerkontrolle aktiv. Vollständig platzierte Zahlen werden grün hinterlegt.';
 
  save();
 
@@ -1269,9 +1571,9 @@ q('yes').onclick=()=>{
  g.notes=Array(18).fill('');
  g.uncertain=[];
 
- refresh();
-
  record(old);
+
+ refresh();
 
 };
 

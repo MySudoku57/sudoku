@@ -6,9 +6,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Sudoku">
-<title>Sudoku 3.2</title>
-<link rel="icon" href="icon.png">
-<link rel="apple-touch-icon" href="icon.png">
+<title>Sudoku 3.3</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23245ab0'/%3E%3Cpath d='M11 5v22M21 5v22M5 11h22M5 21h22' stroke='white' stroke-width='2'/%3E%3C/svg%3E">
 <style>
 :root{
  color-scheme:light dark;
@@ -130,7 +129,7 @@ button.danger{color:var(--danger)}
  max-width:690px;
  margin:8px auto;
  display:grid;
- grid-template-columns:12% 1fr 12%;
+ grid-template-columns:12% minmax(0,1fr) 12%;
  grid-template-rows:auto 1fr auto;
  gap:3px
 }
@@ -138,6 +137,8 @@ button.danger{color:var(--danger)}
  position:relative;
  grid-column:2;
  grid-row:2;
+ min-width:0;
+ width:100%;
  aspect-ratio:1;
  display:grid;
  grid-template:repeat(9,minmax(0,1fr))/repeat(9,minmax(0,1fr));
@@ -247,11 +248,11 @@ button.danger{color:var(--danger)}
  font-size:inherit
 }
 .board.noEdges{
- grid-template-columns:0 1fr 0;
+ grid-template-columns:0 minmax(0,1fr) 0;
  grid-template-rows:0 1fr 0;
  gap:0
 }
-.noEdges .edge{visibility:hidden}
+.noEdges .edge{display:none}
 .keypad{
  display:grid;
  grid-template-columns:repeat(10,minmax(0,1fr));
@@ -338,13 +339,15 @@ button.danger{color:var(--danger)}
  align-items:flex-start
 }
 .review>div{flex:1;min-width:0}
-.review img{width:100%;height:auto}
+.review img{display:block;width:100%;height:auto}
 .review.comparing .board{
- grid-template-columns:0 1fr 0;
+ max-width:none;
+ margin:0;
+ grid-template-columns:0 minmax(0,1fr) 0;
  grid-template-rows:0 1fr 0;
  gap:0
 }
-.review.comparing .edge{visibility:hidden}
+.review.comparing .edge{display:none}
 .review.comparing .cell{
  font-size:clamp(12px,3vw,26px)
 }
@@ -365,7 +368,7 @@ dialog button{margin:3px}
  h1{font-size:23px}
  .panel{padding:9px;border-radius:13px}
  .board{
- grid-template-columns:10% 1fr 10%;
+ grid-template-columns:10% minmax(0,1fr) 10%;
  gap:2px
  }
  .keypad{grid-template-columns:repeat(5,minmax(0,1fr))}
@@ -384,7 +387,7 @@ dialog button{margin:3px}
 <main>
 <header>
 <h1>Sudoku</h1>
-<span class="version">3.2</span>
+<span class="version">3.3</span>
 <div class="spacer"></div>
 <button id="settings" aria-label="Einstellungen">⚙</button>
 </header>
@@ -436,8 +439,8 @@ Vier blaue Eckpunkte auf die äusseren Rasterecken ziehen.
 
 <div class="review" id="review">
 <div id="reference" hidden>
-<p class="small">Original – entzerrt</p>
 <img id="referenceImg" alt="Entzerrtes Original">
+<p class="small">Original – entzerrt</p>
 </div>
 <div>
 <div class="board" id="board">
@@ -1631,8 +1634,10 @@ q('hint').onclick=()=>{
 // FEUERWERK
 
 let fireworkCanvas=null;
+let fireworkTimer;
 
 function stopFireworks(){
+ clearTimeout(fireworkTimer);
  if(fireworkCanvas){
  fireworkCanvas.remove();
  fireworkCanvas=null;
@@ -1642,7 +1647,7 @@ function stopFireworks(){
 function fireworks(){
  if(!db.fireworks)return;
 
- if(window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+ const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
  stopFireworks();
 
@@ -1659,7 +1664,13 @@ function fireworks(){
  canvas.height=height*ratio;
  document.body.append(canvas);
 
+ canvas.setAttribute('aria-hidden','true');
  const ctx=canvas.getContext('2d');
+ if(!ctx){
+ stopFireworks();
+ return;
+ }
+ fireworkTimer=setTimeout(stopFireworks,3000);
  ctx.scale(ratio,ratio);
 
  const colors=[
@@ -1691,11 +1702,22 @@ function fireworks(){
  }
  }
 
+ if(reducedMotion){
+ for(let i=0;i<5;i++)burst();
+ for(const p of particles){
+ ctx.fillStyle=p.color;
+ ctx.beginPath();
+ ctx.arc(p.x+p.vx*12,p.y+p.vy*12,p.size,0,Math.PI*2);
+ ctx.fill();
+ }
+ return;
+ }
+
  function animate(now){
  if(fireworkCanvas!==canvas)return;
 
  const elapsed=now-start;
- const dt=Math.min(3,(now-last)/16.67);
+ const dt=Math.max(0,Math.min(3,(now-last)/16.67));
  last=now;
 
  if(elapsed<1800&&elapsed>=nextBurst){
@@ -1725,7 +1747,7 @@ function fireworks(){
 
  ctx.globalAlpha=1;
 
- if(elapsed<3500){
+ if(elapsed<3000){
  requestAnimationFrame(animate);
  }else{
  stopFireworks();
@@ -1820,6 +1842,7 @@ function build(){
  const input=document.createElement('input');
 
  input.inputMode='numeric';
+ input.setAttribute('aria-label',(j===0?'Notiz für Zeile ':'Notiz für Spalte ')+(i+1));
  input.maxLength=5;
  input.value=g.notes[j*9+i];
  input.autocomplete='off';
@@ -2020,6 +2043,7 @@ function update(){
 
  for(const b of q('keypad').children){
  const n=b.dataset.n;
+ b.setAttribute('aria-label',n==='0'?'Zahl löschen':n);
  b.replaceChildren();
 
  const t=document.createElement('span');
@@ -2045,6 +2069,7 @@ function update(){
  fireworks();
  }
 
+ if(!solved&&previouslySolved)stopFireworks();
  previouslySolved=solved;
 
  q('board').classList.toggle('noEdges',!db.showEdges);
@@ -2157,6 +2182,7 @@ q('keypadSetting').onchange=()=>{
 
 q('fireworksSetting').onchange=()=>{
  db.fireworks=q('fireworksSetting').checked;
+ if(!db.fireworks)stopFireworks();
  save();
 };
 
@@ -2420,6 +2446,7 @@ q('file').onchange=()=>{
 
  q('photoPanel').hidden=false;
  q('progress').textContent='Raster wird gesucht …';
+ paintCorners();
 
  pic.onload=()=>{
  paintCorners();
@@ -2427,6 +2454,7 @@ q('file').onchange=()=>{
  };
 
  pic.onerror=()=>{
+ paintCorners();
  q('progress').textContent='Bild nicht lesbar. JPEG oder PNG verwenden.';
  };
 
@@ -2448,10 +2476,18 @@ q('corners').onclick=()=>{
 
 q('cancelPhoto').onclick=()=>{
  if(!busy){
- q('photoPanel').hidden=true;
- loupe.hidden=true;
+ closePhoto();
  }
 };
+
+function closePhoto(){
+ q('photoPanel').hidden=true;
+ loupe.hidden=true;
+ corners=[];
+ if(imageURL)URL.revokeObjectURL(imageURL);
+ imageURL='';
+ pic.removeAttribute('src');
+}
 
 if(window.ResizeObserver){
  new ResizeObserver(()=>{
@@ -2461,18 +2497,64 @@ if(window.ResizeObserver){
 
 // OCR-BIBLIOTHEK
 
+function withTimeout(job,ms){
+ let timer;
+ const deadline=new Promise((_,reject)=>{
+ timer=setTimeout(()=>reject(Error('Zeitlimit der OCR erreicht.')),ms);
+ });
+ return Promise.race([job,deadline]).finally(()=>clearTimeout(timer));
+}
+
 async function loadOCR(){
  if(window.Tesseract)return;
 
- await new Promise((resolve,reject)=>{
  const script=document.createElement('script');
-
  script.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+
+ try{
+ await withTimeout(new Promise((resolve,reject)=>{
  script.onload=resolve;
  script.onerror=()=>reject(Error('OCR konnte nicht geladen werden.'));
-
  document.head.append(script);
+ }),8000);
+ }finally{
+ script.remove();
+ }
+}
+
+async function openOCR(){
+ let cancelled=false,worker,rejectWorker;
+ const workerError=new Promise((_,reject)=>{rejectWorker=reject;});
+
+ try{
+ await loadOCR();
+ const pending=window.Tesseract.createWorker('eng',1,{
+ errorHandler:message=>rejectWorker(Error(String(message)))
+ }).then(async instance=>{
+ if(cancelled){
+ await instance.terminate();
+ return;
+ }
+ worker=instance;
+ await worker.setParameters({
+ tessedit_char_whitelist:'123456789',
+ tessedit_pageseg_mode:'10',
+ user_defined_dpi:'300'
  });
+ });
+ await withTimeout(Promise.race([pending,workerError]),15000);
+ return {
+ recognize:tile=>withTimeout(Promise.race([
+ worker.recognize(tile,{}, {text:true,blocks:false,hocr:false,tsv:false}),
+ workerError
+ ]),5000),
+ terminate:()=>worker.terminate()
+ };
+ }catch(error){
+ cancelled=true;
+ if(worker)await worker.terminate();
+ throw error;
+ }
 }
 
 // VERBESSERTE AUTOMATISCHE RASTERERKENNUNG
@@ -2484,8 +2566,8 @@ function autoCorners(){
 
  const k=Math.min(1,1100/Math.max(pic.naturalWidth,pic.naturalHeight));
 
- canvas.width=Math.round(pic.naturalWidth*k);
- canvas.height=Math.round(pic.naturalHeight*k);
+ canvas.width=Math.max(2,Math.round(pic.naturalWidth*k));
+ canvas.height=Math.max(2,Math.round(pic.naturalHeight*k));
 
  const ctx=canvas.getContext('2d');
  ctx.drawImage(pic,0,0,canvas.width,canvas.height);
@@ -2505,7 +2587,7 @@ function autoCorners(){
  // Zusammenhängende dunkle Rasterlinien suchen.
  // Mehrere Schwellenwerte berücksichtigen Zeitungspapier und Schatten.
 
- for(const threshold of [85,115,145]){
+ for(const threshold of [85,115,145,175]){
  const seen=new Uint8Array(w*h);
  const stack=new Int32Array(w*h);
 
@@ -2559,63 +2641,81 @@ function autoCorners(){
  const density=tail/(ww*hh);
 
  if(side<Math.min(w,h)*.09)continue;
- if(ww/hh<.65||ww/hh>1.5)continue;
- if(density<.025||density>.65)continue;
+ if(ww/hh<.42||ww/hh>2.4)continue;
+ if(density<.004||density>.65)continue;
  if(!tl||!tr||!br||!bl)continue;
 
  const p=[tl,tr,br,bl].map(([x,y])=>[x/(w-1),y/(h-1)]);
 
- // Prüfen, ob die Komponente tatsächlich ein Sudoku-Raster ist.
- let lineScore=0,interiorScore=0;
+ consider(p,threshold);
+ }
 
- try{
+ // Ergänzung für fast gerade Raster mit unterbrochenen Linien.
+ const horizontal=new Uint32Array(h),vertical=new Uint32Array(w);
+ for(let y=0;y<h;y++){
+ for(let x=0;x<w;x++){
+ if(gray[y*w+x]>=threshold)continue;
+ horizontal[y]++;
+ vertical[x]++;
+ }
+ }
+ const xBounds=gridBounds(vertical,h);
+ const yBounds=gridBounds(horizontal,w);
+ if(xBounds&&yBounds){
+ const [l,r]=xBounds.map(x=>x/(w-1));
+ const [t,b]=yBounds.map(y=>y/(h-1));
+ consider([[l,t],[r,t],[r,b],[l,b]],threshold);
+ }
+ }
+
+ function consider(points,threshold){
+ let project;
+ try{project=makeWarp(points)}catch{return}
+
+ const side=Math.min(
+ Math.hypot((points[1][0]-points[0][0])*w,(points[1][1]-points[0][1])*h),
+ Math.hypot((points[3][0]-points[0][0])*w,(points[3][1]-points[0][1])*h)
+ );
+ if(side<Math.min(w,h)*.09)return;
+
+ const tolerance=Math.max(2,Math.min(7,Math.round(side*.009)));
+ let lineScore=0,interiorScore=0;
  for(let line=0;line<=9;line++){
+ for(const swap of [false,true]){
+ let hits=0;
  for(let t=1;t<40;t++){
  const u=t/40,v=line/9;
-
- for(const swap of [false,true]){
- const a=warp(p,swap?v:u,swap?u:v);
- const x=Math.round(a[0]*(w-1));
- const y=Math.round(a[1]*(h-1));
-
+ const [px,py]=project(swap?v:u,swap?u:v);
+ const x=Math.round(px*(w-1)),y=Math.round(py*(h-1));
  let dark=false;
-
- for(let dy=-2;dy<=2;dy++){
- for(let dx=-2;dx<=2;dx++){
+ for(let dy=-tolerance;dy<=tolerance&&!dark;dy++){
+ for(let dx=-tolerance;dx<=tolerance&&!dark;dx++){
  const xx=x+dx,yy=y+dy;
- if(xx>=0&&xx<w&&yy>=0&&yy<h&&gray[yy*w+xx]<threshold){
- dark=true;
+ dark=xx>=0&&xx<w&&yy>=0&&yy<h&&gray[yy*w+xx]<threshold;
  }
  }
+ if(dark)hits++;
  }
-
- if(dark)lineScore++;
- }
+ if(hits<(line===0||line===9?16:10))return;
+ lineScore+=hits;
  }
  }
 
  for(let r=0;r<9;r++){
  for(let c=0;c<9;c++){
- const a=warp(p,(c+.25)/9,(r+.25)/9);
- const x=Math.round(a[0]*(w-1)),y=Math.round(a[1]*(h-1));
-
- if(x>=0&&x<w&&y>=0&&y<h&&gray[y*w+x]<threshold){
- interiorScore++;
+ const [u,v]=project((c+.25)/9,(r+.25)/9);
+ const x=Math.round(u*(w-1)),y=Math.round(v*(h-1));
+ if(gray[y*w+x]<threshold)interiorScore++;
  }
  }
- }
- }catch{continue}
-
+ if(interiorScore>32)return;
  const quality=lineScore/780;
-
- if(quality<.48)continue;
+ if(quality<.55)return;
 
  const score=quality*quality*side*(1-interiorScore/162);
-
  if(score>bestScore){
  bestScore=score;
- best=p;
- }
+ best=points;
  }
  }
 
@@ -2648,9 +2748,44 @@ function autoCorners(){
 
 q('autoCorners').onclick=autoCorners;
 
+function gridBounds(counts,crossSize){
+ const peaks=[];
+ for(let i=0;i<counts.length;){
+ if(counts[i]<crossSize*.14){i++;continue}
+ let peak=i++;
+ while(i<counts.length&&counts[i]>=crossSize*.14){
+ if(counts[i]>counts[peak])peak=i;
+ i++;
+ }
+ peaks.push(peak);
+ }
+ if(peaks.length<10||peaks.length>80)return null;
+
+ let best=null,score=0;
+ for(let i=0;i<peaks.length-9;i++){
+ for(let j=i+9;j<peaks.length;j++){
+ const start=peaks[i],end=peaks[j],step=(end-start)/9;
+ if(step<6)continue;
+ const margin=Math.max(2,step*.035);
+ let total=counts[start]+counts[end];
+ for(let line=1;line<9;line++){
+ const expected=start+line*step;
+ let strongest=0;
+ for(let k=i+1;k<j&&peaks[k]<=expected+margin;k++){
+ if(peaks[k]>=expected-margin)strongest=Math.max(strongest,counts[peaks[k]]);
+ }
+ if(!strongest){total=0;break}
+ total+=strongest;
+ }
+ if(total>score){score=total;best=[start,end]}
+ }
+ }
+ return best;
+}
+
 // PERSPEKTIVISCHE ENTZERRUNG
 
-function warp(points,u,v){
+function makeWarp(points){
  const [a,b,c,d]=points;
 
  const dx=b[0]-c[0],dy=d[0]-c[0];
@@ -2665,15 +2800,19 @@ function warp(points,u,v){
 
  const g=(sx*ey-dy*sy)/det;
  const h=(dx*sy-sx*ex)/det;
- const z=1+g*u+h*v;
+ if(Math.min(1+g,1+h,1+g+h)<=0)throw Error('Ungültige Rasterecken.');
 
+ return (u,v)=>{
+ const z=1+g*u+h*v;
  return [
  (a[0]+(b[0]*(1+g)-a[0])*u+(d[0]*(1+h)-a[0])*v)/z,
  (a[1]+(b[1]*(1+g)-a[1])*u+(d[1]*(1+h)-a[1])*v)/z
  ];
+ };
 }
 
 function rectify(){
+ const project=makeWarp(corners);
  const src=document.createElement('canvas');
 
  const scale=Math.min(1,3000/Math.max(pic.naturalWidth,pic.naturalHeight));
@@ -2694,7 +2833,7 @@ function rectify(){
 
  for(let y=0;y<900;y++){
  for(let x=0;x<900;x++){
- const [u,v]=warp(corners,x/899,y/899);
+ const [u,v]=project(x/899,y/899);
 
  const ix=Math.max(0,Math.min(src.width-1,Math.round(u*(src.width-1))));
  const iy=Math.max(0,Math.min(src.height-1,Math.round(v*(src.height-1))));
@@ -2824,15 +2963,13 @@ function prepare(rect,r,c,offset=0){
  const ox=(160-(z.x1-z.x0+1)*scale)/2;
  const oy=(160-(z.y1-z.y0+1)*scale)/2;
 
- tc.fillStyle='black';
-
- for(const j of z.pts){
- tc.fillRect(
- ox+(j%W-z.x0)*scale,
- oy+(Math.floor(j/W)-z.y0)*scale,
- Math.ceil(scale),Math.ceil(scale)
- );
- }
+ const glyph=document.createElement('canvas');
+ glyph.width=z.x1-z.x0+1;
+ glyph.height=z.y1-z.y0+1;
+ const gc=glyph.getContext('2d');
+ for(const j of z.pts)gc.fillRect(j%W-z.x0,Math.floor(j/W)-z.y0,1,1);
+ tc.imageSmoothingEnabled=false;
+ tc.drawImage(glyph,ox,oy,glyph.width*scale,glyph.height*scale);
 
  return tile;
 }
@@ -2995,14 +3132,15 @@ async function recognizeCell(worker,rect,r,c,templates){
  if(!tile)continue;
 
  const shape=signature(tile);
- if(shape)shapes.push(shape);
-
+ if(!shape)continue;
  const holes=countHoles(tile);
+ const twoLoops=holes.length===2&&Math.abs(holes[0].y-holes[1].y)>12;
+ if(twoLoops)eights++;
 
- if(holes.length===2&&Math.abs(holes[0].y-holes[1].y)>12){
- eights++;
- }
+ const ranked=matchTemplates(shape,templates);
+ shapes.push({shape,twoLoops,ranked});
 
+ if(!worker)continue;
  const result=await worker.recognize(tile);
  const n=result.data.text.trim();
  const confidence=result.data.confidence||0;
@@ -3012,7 +3150,7 @@ async function recognizeCell(worker,rect,r,c,templates){
  }
 
  if(confidence>=92&&/^[1-9]$/.test(n)&&
- (holes.length!==2||n==='8'))break;
+ (!twoLoops||n==='8')&&ranked[0]?.[0]===n)break;
  }
 
  if(!shapes.length){
@@ -3022,35 +3160,34 @@ async function recognizeCell(worker,rect,r,c,templates){
  attempts.sort((a,b)=>b.confidence-a.confidence);
 
  const best=attempts[0];
- const shape=best?.shape||shapes[0];
+ shapes.sort((a,b)=>a.ranked[0][1]-b.ranked[0][1]);
+ const template=shapes[0];
+ const shape=best?.shape||template.shape;
+ const ranked=shapes.find(x=>x.shape===shape).ranked;
+ const [first,second]=ranked;
 
  let n=best?.n||'0';
  let confidence=best?.confidence||0;
-
  let ambiguous=attempts.some(a=>a.n!==n&&a.confidence>=60);
 
- const ranked=matchTemplates(shape,templates);
- const first=ranked[0],second=ranked[1];
-
- const margin=first&&second?second[1]-first[1]:0;
-
- if(eights>=1&&(
- n==='0'||confidence<80||(first&&first[0]==='8')
- )){
- if(n!=='8')ambiguous=true;
+ const loopMatch=shapes.find(x=>x.twoLoops&&
+ x.ranked[0][0]==='8'&&x.ranked[0][1]<.55);
+ if(loopMatch&&(eights>=2||n==='0'||confidence<85)){
+ ambiguous||=n!=='8';
  n='8';
  confidence=Math.max(confidence,65);
  }
 
  if(n==='0'||confidence<65){
- if(first&&second&&first[1]<.36&&margin>.055){
- n=first[0];
+ const [candidate,alternative]=template.ranked;
+ if(candidate[1]<.42&&alternative[1]-candidate[1]>.045){
+ n=candidate[0];
  confidence=65;
  ambiguous=true;
  }
  }
 
- if(first&&first[0]!==n&&first[1]<.30&&margin>.08){
+ if(first[0]!==n&&first[1]<.34&&second[1]-first[1]>.06){
  ambiguous=true;
  }
 
@@ -3082,22 +3219,25 @@ q('scan').onclick=async()=>{
 
  q('progress').textContent='OCR wird geladen …';
 
- await loadOCR();
-
- worker=await Tesseract.createWorker('eng');
-
- await worker.setParameters({
- tessedit_char_whitelist:'123456789',
- tessedit_pageseg_mode:'10'
- });
+ let templateOnly=false;
+ try{worker=await openOCR()}catch{templateOnly=true}
 
  const cells=[],out=[],uncertain=[];
 
  for(let r=0;r<9;r++){
  for(let c=0;c<9;c++){
+ try{
  cells.push(await recognizeCell(worker,rect,r,c,templates));
+ }catch(error){
+ if(!worker)throw error;
+ await worker.terminate();
+ worker=null;
+ templateOnly=true;
+ cells.push(await recognizeCell(null,rect,r,c,templates));
+ }
 
  q('progress').textContent=
+ (templateOnly?'Schriftvorlagen · ':'OCR · ')+
  'Felder geprüft: '+cells.length+' / 81';
  }
  }
@@ -3118,7 +3258,7 @@ q('scan').onclick=async()=>{
  if(x.shape&&(x.confidence<80||x.ambiguous)){
  const ranked=matchTemplates(x.shape,localTemplates);
 
- if(ranked.length>=2&&ranked[0][1]<.22&&
+ if(n!=='8'&&ranked.length>=2&&ranked[0][1]<.22&&
  ranked[1][1]-ranked[0][1]>.10){
  n=ranked[0][0];
  }
@@ -3150,14 +3290,15 @@ q('scan').onclick=async()=>{
 
  installGame(game);
 
- q('photoPanel').hidden=true;
+ closePhoto();
+ const mode=templateOnly?'OCR nicht verfügbar. Schriftvorlagen verwendet. ':'';
 
  if(recognized===0){
  q('status').textContent=
- 'WARNUNG: Keine Ziffer erkannt. Rasterecken kontrollieren oder Originalzahlen manuell eingeben.';
+ mode+'WARNUNG: Keine Ziffer erkannt. Rasterecken kontrollieren oder Originalzahlen manuell eingeben.';
  }else{
  q('status').textContent=
- recognized+' Ziffern erkannt. '+uncertain.length+
+ mode+recognized+' Ziffern erkannt. '+uncertain.length+
  ' unsichere Felder. Alle Zahlen mit dem Original vergleichen und danach übernehmen.';
  }
 

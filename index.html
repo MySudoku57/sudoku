@@ -6,11 +6,12 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Sudoku">
-<title>Sudoku 2.9</title>
+<title>Sudoku 3.0</title>
 <link rel="icon" href="icon.png">
 <link rel="apple-touch-icon" href="icon.png">
 
 <style>
+*{box-sizing:border-box}
 body{
  font:16px system-ui;
  margin:12px;
@@ -39,6 +40,28 @@ button:disabled{opacity:.45}
  display:flex;
  flex-wrap:wrap;
  align-items:center
+}
+#generator{
+ background:#f1f4f8;
+ border:1px solid #bbc5d1;
+ border-radius:10px;
+ padding:12px;
+ margin:10px 0
+}
+#generator label{
+ display:block;
+ font-weight:600;
+ margin-bottom:6px
+}
+#generateProgress{
+ font-size:14px;
+ color:#44566c;
+ white-space:pre-line
+}
+#difficultyLabel{
+ font-size:14px;
+ color:#526477;
+ margin:6px
 }
 .board{
  position:relative;
@@ -81,9 +104,7 @@ button:disabled{opacity:.45}
  color:#a40000
 }
 .cell.conflict input,
-.cell.cause input{
- color:#a40000
-}
+.cell.cause input{color:#a40000}
 .cell.uncertain{
  box-shadow:inset 0 0 0 2px #d99b24
 }
@@ -96,7 +117,6 @@ button:disabled{opacity:.45}
 }
 .errorOutline{
  position:absolute;
- box-sizing:border-box;
  border:3px solid #d00000;
  pointer-events:none;
  z-index:5
@@ -119,9 +139,7 @@ button:disabled{opacity:.45}
  font-weight:800;
  font-size:1.15em
 }
-.cell:focus-within .candidates{
- opacity:.3
-}
+.cell:focus-within .candidates{opacity:.3}
 .edge{
  position:absolute;
  display:grid;
@@ -153,7 +171,6 @@ button:disabled{opacity:.45}
  padding:0 2px
 }
 input{
- box-sizing:border-box;
  width:100%;
  height:100%;
  min-width:0;
@@ -254,10 +271,7 @@ input:focus{
  margin:0;
  max-width:none
 }
-.review.comparing .grid{
- inset:0;
- box-sizing:border-box
-}
+.review.comparing .grid{inset:0}
 .review.comparing .edge{visibility:hidden}
 .review.comparing img{
  display:block;
@@ -274,14 +288,36 @@ input:focus{
 <body>
 <main>
 
-<h1>Sudoku 2.9</h1>
+<h1>Sudoku 3.0</h1>
 
 <div>
 <select id="games" aria-label="Gespeicherte Sudokus"></select>
 <button id="new">Neues Sudoku</button>
+<button id="generateOpen">Sudoku generieren</button>
 <button id="photo">Foto importieren</button>
 <input id="file" type="file" accept="image/*" hidden>
 </div>
+
+<section id="generator" hidden>
+
+<label for="difficulty">Schwierigkeitsgrad</label>
+
+<select id="difficulty">
+<option value="1">Leicht</option>
+<option value="2" selected>Mittel</option>
+<option value="3">Schwer</option>
+<option value="4">Experte</option>
+<option value="5">Extrem</option>
+</select>
+
+<button id="generate">Generieren</button>
+<button id="cancelGenerate">Abbrechen</button>
+
+<p id="generateProgress" role="status"></p>
+
+</section>
+
+<p id="difficultyLabel" hidden></p>
 
 <div>
 <button id="undo">↶ Rückgängig</button>
@@ -361,12 +397,20 @@ Alle eigenen Einträge und Notizen dieses Sudokus löschen?
 </main>
 
 <script>
-
 'use strict';
 
 const q=id=>document.getElementById(id);
 const digits='123456789';
 const empty='0'.repeat(81);
+
+const difficultyNames=[
+ '',
+ 'Leicht',
+ 'Mittel',
+ 'Schwer',
+ 'Experte',
+ 'Extrem'
+];
 
 const fresh=(name,s=empty)=>({
  name,
@@ -388,14 +432,17 @@ let db={
 };
 
 let busy=false;
-let hintIndex=-1;
+let generating=false;
+let generationCancelled=false;
 
 try{
- let x=JSON.parse(localStorage.getItem('sudoku-v1'));
- if(Array.isArray(x?.games)&&x.games.length)db=x;
+ const x=JSON.parse(
+ localStorage.getItem('sudoku-v1')
+ );
+ if(Array.isArray(x?.games)&&x.games.length){
+ db=x;
+ }
 }catch(e){}
-
-// Bisherige Spielhilfe-Einstellung übernehmen
 
 if(![0,1,2].includes(db.helpLevel)){
  db.helpLevel=db.helpEnabled===true?2:0;
@@ -421,11 +468,14 @@ function normalize(game){
  ?String(game[k][i]):'0');
  }
 
- game.notes=Array.from({length:18},(_,i)=>
- String(game.notes?.[i]||''));
+ game.notes=Array.from(
+ {length:18},
+ (_,i)=>String(game.notes?.[i]||'')
+ );
 
  for(const k of [
- 'undoHistory','redoHistory','uncertain','strokes'
+ 'undoHistory','redoHistory',
+ 'uncertain','strokes'
  ]){
  if(!Array.isArray(game[k]))game[k]=[];
  }
@@ -439,7 +489,8 @@ function remember(){
 
  for(const game of db.games){
 
- let m=String(game.name).match(/^Sudoku (\d+)$/);
+ const m=String(game.name)
+ .match(/^Sudoku (\d+)/);
 
  if(m){
  db.lastNumber=Math.max(
@@ -464,12 +515,12 @@ function newGame(){
 function isEmpty(game){
 
  return !game.original.some(n=>n!=='0')
- && !game.values.some(n=>n!=='0')
- && !game.notes.some(n=>n.trim())
- && !game.strokes.some(s=>s?.length)
- && !game.reference
- && !game.undoHistory.length
- && !game.redoHistory.length;
+ &&!game.values.some(n=>n!=='0')
+ &&!game.notes.some(n=>n.trim())
+ &&!game.strokes.some(s=>s?.length)
+ &&!game.reference
+ &&!game.undoHistory.length
+ &&!game.redoHistory.length;
 
 }
 
@@ -478,15 +529,16 @@ remember();
 const selected=db.games[db.index];
 const before=db.games.length;
 
-db.games=db.games.filter(game=>!isEmpty(game));
+db.games=db.games.filter(
+ game=>!isEmpty(game)
+);
 
 if(!db.games.length){
 
- if(selected&&isEmpty(selected)){
- db.games.push(selected);
- }else{
- db.games.push(newGame());
- }
+ db.games.push(
+ selected&&isEmpty(selected)
+ ?selected:newGame()
+ );
 
 }
 
@@ -507,41 +559,72 @@ for(let i=0;i<9;i++){
  type:'row',
  index:i,
  label:'Zeile '+(i+1),
- ids:Array.from({length:9},(_,j)=>i*9+j)
+ ids:Array.from(
+ {length:9},(_,j)=>i*9+j
+ )
  });
 
  groups.push({
  type:'col',
  index:i,
  label:'Spalte '+(i+1),
- ids:Array.from({length:9},(_,j)=>j*9+i)
+ ids:Array.from(
+ {length:9},(_,j)=>j*9+i
+ )
  });
 
  groups.push({
  type:'block',
  index:i,
  label:'Block '+(i+1),
- ids:Array.from({length:9},(_,j)=>
- (Math.floor(i/3)*3+Math.floor(j/3))*9+
- i%3*3+j%3)
+ ids:Array.from(
+ {length:9},
+ (_,j)=>
+ (Math.floor(i/3)*3+
+ Math.floor(j/3))*9+
+ i%3*3+j%3
+ )
  });
 
 }
 
-const cellGroups=Array.from(
- {length:81},
- (_,i)=>groups.filter(group=>group.ids.includes(i))
+const rows=groups.filter(
+ x=>x.type==='row'
 );
 
-const peers=cellGroups.map((list,i)=>
- [...new Set(list.flatMap(group=>group.ids))]
- .filter(j=>j!==i)
+const cols=groups.filter(
+ x=>x.type==='col'
 );
+
+const blocks=groups.filter(
+ x=>x.type==='block'
+);
+
+const cellGroups=Array.from(
+ {length:81},
+ (_,i)=>groups.filter(
+ group=>group.ids.includes(i)
+ )
+);
+
+const peers=cellGroups.map(
+ (list,i)=>
+ [...new Set(
+ list.flatMap(group=>group.ids)
+ )].filter(j=>j!==i)
+);
+
+const rowOf=i=>Math.floor(i/9);
+const colOf=i=>i%9;
+
+const blockOf=i=>
+ Math.floor(rowOf(i)/3)*3+
+ Math.floor(colOf(i)/3);
 
 function position(i){
 
- return 'Zeile '+(Math.floor(i/9)+1)+
- ', Spalte '+(i%9+1);
+ return 'Zeile '+(rowOf(i)+1)+
+ ', Spalte '+(colOf(i)+1);
 
 }
 
@@ -561,7 +644,8 @@ function groupName(group){
  'unten rechts'
  ];
 
- return group.label+' ('+names[group.index]+')';
+ return group.label+
+ ' ('+names[group.index]+')';
 
 }
 
@@ -586,22 +670,28 @@ function buttons(){
  busy||!g.redoHistory.length;
 
  for(let i=0;i<=2;i++){
-
  q('help'+i).disabled=busy||editing;
-
  }
 
  q('hint').disabled=
  busy||editing||db.helpLevel!==2;
 
+ for(const id of [
+ 'new','photo','generateOpen',
+ 'reset','delete','finish','games',
+ 'generate','difficulty'
+ ]){
+ q(id).disabled=busy;
+ }
+
+ q('cancelGenerate').disabled=
+ busy&&!generating;
+
 }
 
 function clearHint(){
 
- hintIndex=-1;
-
  q('hintText').hidden=true;
-
  q('hintText').textContent='';
 
  q('grid').querySelectorAll('.cell')
@@ -611,7 +701,10 @@ function clearHint(){
 
 function record(old){
 
- if(JSON.stringify(old)!==JSON.stringify(snapshot())){
+ if(
+ JSON.stringify(old)!==
+ JSON.stringify(snapshot())
+ ){
 
  g.undoHistory.push(old);
  g.redoHistory=[];
@@ -625,7 +718,8 @@ function record(old){
 
 function restore(state){
 
- if(!state||!Array.isArray(state.values))return;
+ if(!state||!Array.isArray(state.values))
+ return;
 
  g.values=state.values.slice();
 
@@ -663,7 +757,7 @@ q('redo').onclick=()=>{
 
 };
 
-// ZWEISTUFIGE SPIELHILFE
+// SPIELHILFEN
 
 function helpButton(){
 
@@ -698,17 +792,11 @@ function setHelpLevel(level){
  if(busy||editing)return;
 
  db.helpLevel=level;
-
- // Kompatibilität mit älteren Versionen
-
  db.helpEnabled=level!==0;
 
  clearHint();
-
  helpButton();
-
  update();
-
  save();
 
 }
@@ -717,7 +805,7 @@ q('help0').onclick=()=>setHelpLevel(0);
 q('help1').onclick=()=>setHelpLevel(1);
 q('help2').onclick=()=>setHelpLevel(2);
 
-// MÖGLICHE ZAHLEN JE FELD
+// KANDIDATEN
 
 function getCandidates(i,values=g.values){
 
@@ -732,8 +820,6 @@ function getCandidates(i,values=g.values){
  );
 
 }
-
-// ANALYSE ALLER FELDER UND GRUPPEN
 
 function analyze(values=g.values){
 
@@ -752,15 +838,14 @@ function analyze(values=g.values){
 
  if(values[i]!=='0')continue;
 
- if(candidates[i].length===0){
+ if(!candidates[i].length){
 
  dead.push(i);
 
  }else if(candidates[i].length===1){
 
  singles.push({
- i,
- n:candidates[i][0]
+ i,n:candidates[i][0]
  });
 
  }
@@ -791,11 +876,9 @@ function analyze(values=g.values){
  i=>candidates[i].includes(n)
  );
 
- if(positions.length===0){
+ if(!positions.length){
 
- blocked.push({
- group,n
- });
+ blocked.push({group,n});
 
  }else if(positions.length===1){
 
@@ -812,57 +895,45 @@ function analyze(values=g.values){
  }
 
  return {
- candidates,
- singles,
- unique,
- dead,
- blocked,
- duplicates
+ candidates,singles,unique,
+ dead,blocked,duplicates
  };
 
 }
-
-// WIDERSPRÜCHE IDENTIFIZIEREN
 
 function errorKeys(a){
 
  const keys=new Set();
 
  for(const i of a.dead){
-
  keys.add('dead:'+i);
-
  }
 
  for(const b of a.blocked){
-
  keys.add(
  'blocked:'+b.group.type+
- ':'+b.group.index+
- ':'+b.n
+ ':'+b.group.index+':'+b.n
  );
-
  }
 
  for(const d of a.duplicates){
-
  keys.add(
  'duplicate:'+d.group.type+
- ':'+d.group.index+
- ':'+d.n
+ ':'+d.group.index+':'+d.n
  );
-
  }
 
  return keys;
 
 }
 
-// URSPRUNG IM UNDO-VERLAUF SUCHEN
+// FEHLERURSPRUNG
 
 function findOrigins(currentAnalysis){
 
- const currentKeys=errorKeys(currentAnalysis);
+ const currentKeys=errorKeys(
+ currentAnalysis
+ );
 
  if(!currentKeys.size)return [];
 
@@ -884,7 +955,6 @@ function findOrigins(currentAnalysis){
 
  const after=states[k];
  const previous=states[k-1];
-
  const changes=[];
 
  for(let i=0;i<81;i++){
@@ -912,32 +982,23 @@ function findOrigins(currentAnalysis){
  const i=changes[0];
 
  if(g.original[i]!=='0')continue;
-
  if(after[i]==='0')continue;
-
  if(g.values[i]!==after[i])continue;
 
  const test=g.values.slice();
 
  test[i]=previous[i];
 
- const testKeys=errorKeys(
- analyze(test)
- );
-
- if(testKeys.has(key))continue;
+ if(errorKeys(analyze(test)).has(key))
+ continue;
 
  if(!found.has(i)){
 
  found.set(i,{
- i,
- n:after[i],
- keys:[]
+ i,n:after[i]
  });
 
  }
-
- found.get(i).keys.push(key);
 
  }
 
@@ -946,8 +1007,6 @@ function findOrigins(currentAnalysis){
  return [...found.values()];
 
 }
-
-// BETROFFENE BEREICHE UMRANDEN
 
 function outlineGroup(group){
 
@@ -989,8 +1048,6 @@ function outlineGroup(group){
 
 }
 
-// ERWEITERTE FEHLERKONTROLLE
-
 function checkConflicts(a=analyze()){
 
  const cells=Array.from(
@@ -1004,11 +1061,8 @@ function checkConflicts(a=analyze()){
  cells.forEach(c=>{
 
  c.classList.remove(
- 'conflict',
- 'complete',
- 'blocked',
- 'cause',
- 'dead'
+ 'conflict','complete',
+ 'blocked','cause','dead'
  );
 
  });
@@ -1024,7 +1078,8 @@ function checkConflicts(a=analyze()){
  d.hits.forEach(i=>bad.add(i));
 
  messages.push(
- 'Zahl '+d.n+' doppelt: '+d.group.label+'.'
+ 'Zahl '+d.n+' doppelt: '+
+ d.group.label+'.'
  );
 
  }
@@ -1058,7 +1113,6 @@ function checkConflicts(a=analyze()){
  if(!outlined.has(key)){
 
  outlined.add(key);
-
  outlineGroup(b.group);
 
  }
@@ -1127,7 +1181,7 @@ function checkConflicts(a=analyze()){
  }else{
 
  messages.push(
- 'Auslösende Eingabe nicht eindeutig feststellbar. Frühere Eingaben überprüfen.'
+ 'Auslösende Eingabe nicht eindeutig feststellbar.'
  );
 
  }
@@ -1144,7 +1198,7 @@ function checkConflicts(a=analyze()){
 
 }
 
-// KANDIDATEN UND SPIELHILFEN
+// SPIELHILFE 1 UND 2
 
 function renderHelp(a,hasError){
 
@@ -1154,20 +1208,13 @@ function renderHelp(a,hasError){
 
  cells.forEach(c=>{
 
- c.classList.remove(
- 'single','unique'
- );
+ c.classList.remove('single','unique');
 
  c.querySelector('.candidates')?.remove();
 
  });
 
- // AUS: keine Kandidaten anzeigen
-
  if(editing||db.helpLevel===0)return;
-
- // Hilfe 1: nur Kandidaten
- // Hilfe 2: Kandidaten und Hervorhebungen
 
  const advanced=db.helpLevel===2;
 
@@ -1176,9 +1223,7 @@ function renderHelp(a,hasError){
  if(g.values[i]!=='0')continue;
 
  const c=cells[i];
-
  const possible=a.candidates[i];
-
  const forced=new Set();
 
  if(advanced&&!hasError){
@@ -1192,7 +1237,6 @@ function renderHelp(a,hasError){
  if(possible.length===1){
 
  c.classList.add('single');
-
  forced.add(possible[0]);
 
  }else if(forced.size){
@@ -1203,7 +1247,7 @@ function renderHelp(a,hasError){
 
  }
 
- if(possible.length===0)continue;
+ if(!possible.length)continue;
 
  const mini=document.createElement('div');
 
@@ -1220,9 +1264,7 @@ function renderHelp(a,hasError){
  s.textContent=n;
 
  if(advanced&&forced.has(n)){
-
  s.className='forced';
-
  }
 
  }
@@ -1236,8 +1278,6 @@ function renderHelp(a,hasError){
  }
 
 }
-
-// TIPP-FUNKTION NUR BEI SPIELHILFE 2
 
 q('hint').onclick=()=>{
 
@@ -1265,14 +1305,11 @@ q('hint').onclick=()=>{
 
  const h=a.singles[0];
 
- hintIndex=h.i;
-
  cells[h.i].classList.add('hint');
 
  q('hintText').textContent=
  position(h.i)+
- ': Nur die Zahl '+h.n+
- ' ist möglich. Alle anderen Zahlen sind bereits in der Zeile, Spalte oder im Block vorhanden.';
+ ': Nur die Zahl '+h.n+' ist möglich.';
 
  return;
 
@@ -1281,8 +1318,6 @@ q('hint').onclick=()=>{
  if(a.unique.length){
 
  const h=a.unique[0];
-
- hintIndex=h.i;
 
  cells[h.i].classList.add('hint');
 
@@ -1303,7 +1338,7 @@ q('hint').onclick=()=>{
 
 };
 
-// SUDOKU-AUSWAHL
+// SPIELFELD
 
 function menu(){
 
@@ -1319,7 +1354,7 @@ function menu(){
 
 function field(v,max,fn){
 
- let e=document.createElement('input');
+ const e=document.createElement('input');
 
  e.inputMode='numeric';
  e.maxLength=max;
@@ -1346,7 +1381,6 @@ function field(v,max,fn){
  fn(e.value);
 
  record(old);
-
  update();
 
  };
@@ -1355,11 +1389,10 @@ function field(v,max,fn){
 
 }
 
-// SPIELFELD
-
 function build(){
 
- q('reference').hidden=!(editing&&g.reference);
+ q('reference').hidden=
+ !(editing&&g.reference);
 
  document.querySelector('.review')
  .classList.toggle(
@@ -1367,7 +1400,8 @@ function build(){
  !q('reference').hidden
  );
 
- q('reviewTitle').hidden=q('reference').hidden;
+ q('reviewTitle').hidden=
+ q('reference').hidden;
 
  if(!q('reference').hidden){
  q('referenceImg').src=g.reference;
@@ -1381,7 +1415,7 @@ function build(){
 
  for(let i=0;i<81;i++){
 
- let c=document.createElement('div');
+ const c=document.createElement('div');
 
  c.className='cell';
 
@@ -1389,7 +1423,7 @@ function build(){
  c.style.borderRight='2px solid black';
  }
 
- if([2,5].includes(Math.floor(i/9))){
+ if([2,5].includes(rowOf(i))){
  c.style.borderBottom='2px solid black';
  }
 
@@ -1406,7 +1440,9 @@ function build(){
 
  g.values[i]=v||'0';
 
- g.uncertain=g.uncertain.filter(j=>j!==i);
+ g.uncertain=g.uncertain.filter(
+ j=>j!==i
+ );
 
  c.classList.remove('uncertain');
 
@@ -1414,8 +1450,7 @@ function build(){
  );
 
  input.setAttribute(
- 'aria-label',
- position(i)
+ 'aria-label',position(i)
  );
 
  c.append(input);
@@ -1433,7 +1468,9 @@ function build(){
  for(let i=0;i<9;i++){
 
  for(const id of ['top','right']){
- q(id).append(document.createElement('span'));
+ q(id).append(
+ document.createElement('span')
+ );
  }
 
  ['left','bottom'].forEach((id,j)=>{
@@ -1441,9 +1478,7 @@ function build(){
  q(id).append(field(
  g.notes[j*9+i],
  5,
- v=>{
- g.notes[j*9+i]=v;
- }
+ v=>{g.notes[j*9+i]=v;}
  ));
 
  });
@@ -1455,24 +1490,25 @@ function build(){
 
 }
 
-// FEHLENDE ZAHLEN AM RAND
-
 function update(){
 
  for(let i=0;i<9;i++){
 
- let row=g.values.slice(i*9,i*9+9);
+ const row=g.values.slice(i*9,i*9+9);
 
- let col=Array.from(
- {length:9},
- (_,r)=>g.values[r*9+i]
+ const col=Array.from(
+ {length:9},(_,r)=>g.values[r*9+i]
  );
 
  q('right').children[i].textContent=
- [...digits].filter(n=>!row.includes(n)).join('');
+ [...digits].filter(
+ n=>!row.includes(n)
+ ).join('');
 
  q('top').children[i].textContent=
- [...digits].filter(n=>!col.includes(n)).join('');
+ [...digits].filter(
+ n=>!col.includes(n)
+ ).join('');
 
  }
 
@@ -1489,26 +1525,36 @@ function update(){
 function refresh(){
 
  g=db.games[db.index];
-
  editing=!!g.draft;
 
  q('finish').hidden=!editing;
  q('confirm').hidden=true;
 
- clearHint();
+ q('difficultyLabel').hidden=
+ !g.difficulty;
 
+ if(g.difficulty){
+
+ q('difficultyLabel').textContent=
+ 'Schwierigkeitsgrad: '+
+ difficultyNames[g.difficulty]+
+ ' · '+g.original.filter(
+ n=>n!=='0'
+ ).length+' Originalzahlen';
+
+ }
+
+ clearHint();
  menu();
  build();
 
  q('status').textContent=editing
  ?'Originalzahlen kontrollieren und übernehmen.'
- :'Erweiterte Fehlerkontrolle aktiv. Vollständig platzierte Zahlen werden grün hinterlegt.';
+ :'Erweiterte Fehlerkontrolle aktiv.';
 
  save();
 
 }
-
-// NEUES SUDOKU
 
 q('new').onclick=()=>{
 
@@ -1530,8 +1576,6 @@ q('new').onclick=()=>{
  refresh();
 
 };
-
-// ORIGINALZAHLEN ÜBERNEHMEN
 
 q('finish').onclick=()=>{
 
@@ -1571,8 +1615,6 @@ q('games').onchange=()=>{
 
 };
 
-// NEU STARTEN
-
 q('reset').onclick=()=>{
 
  if(!busy)q('confirm').hidden=false;
@@ -1596,12 +1638,9 @@ q('yes').onclick=()=>{
  g.uncertain=[];
 
  record(old);
-
  refresh();
 
 };
-
-// SUDOKU LÖSCHEN
 
 q('delete').onclick=()=>{
 
@@ -1621,8 +1660,7 @@ q('delete').onclick=()=>{
  }
 
  db.index=Math.min(
- db.index,
- db.games.length-1
+ db.index,db.games.length-1
  );
 
  refresh();
@@ -1631,7 +1669,897 @@ q('delete').onclick=()=>{
 
 };
 
-// FOTOIMPORT UND VERSCHIEBBARE ECKEN
+// ====================================
+// SUDOKU-GENERATOR VERSION 3.0
+// ====================================
+
+const FULL=511;
+
+const bit=n=>1<<(n-1);
+
+const popCount=Array.from(
+ {length:512},
+ (_,m)=>{
+
+ let count=0;
+
+ while(m){
+ m&=m-1;
+ count++;
+ }
+
+ return count;
+
+ }
+);
+
+const bitNumber=m=>
+ 32-Math.clz32(m);
+
+function shuffle(array){
+
+ const a=array.slice();
+
+ for(let i=a.length-1;i>0;i--){
+
+ const j=Math.floor(
+ Math.random()*(i+1)
+ );
+
+ [a[i],a[j]]=[a[j],a[i]];
+
+ }
+
+ return a;
+
+}
+
+const sequence=n=>
+ Array.from({length:n},(_,i)=>i);
+
+// VOLLSTÄNDIGES GÜLTIGES SUDOKU
+
+function randomSolution(){
+
+ const rowOrder=shuffle([0,1,2])
+ .flatMap(b=>
+ shuffle([0,1,2]).map(r=>b*3+r)
+ );
+
+ const colOrder=shuffle([0,1,2])
+ .flatMap(b=>
+ shuffle([0,1,2]).map(c=>b*3+c)
+ );
+
+ const numbers=shuffle(
+ [1,2,3,4,5,6,7,8,9]
+ );
+
+ const board=[];
+
+ for(const r of rowOrder)
+ for(const c of colOrder){
+
+ board.push(
+ numbers[
+ (r*3+Math.floor(r/3)+c)%9
+ ]
+ );
+
+ }
+
+ if(Math.random()<.5){
+
+ return sequence(81).map(
+ i=>board[colOf(i)*9+rowOf(i)]
+ );
+
+ }
+
+ return board;
+
+}
+
+// MATHEMATISCHE EINDEUTIGKEIT
+// Suche endet nach zwei Lösungen.
+
+function countSolutions(input,limit=2){
+
+ const board=input.map(Number);
+
+ const rm=new Int32Array(9);
+ const cm=new Int32Array(9);
+ const bm=new Int32Array(9);
+
+ let count=0;
+ let nodes=0;
+ let aborted=false;
+
+ for(let i=0;i<81;i++){
+
+ const n=board[i];
+
+ if(!n)continue;
+
+ const m=bit(n);
+ const r=rowOf(i);
+ const c=colOf(i);
+ const b=blockOf(i);
+
+ if((rm[r]|cm[c]|bm[b])&m){
+ return {count:0,nodes,aborted:false};
+ }
+
+ rm[r]|=m;
+ cm[c]|=m;
+ bm[b]|=m;
+
+ }
+
+ function search(){
+
+ if(count>=limit||aborted)return;
+
+ nodes++;
+
+ if(nodes>250000){
+
+ aborted=true;
+ return;
+
+ }
+
+ let best=-1;
+ let bestMask=0;
+ let min=10;
+
+ for(let i=0;i<81;i++){
+
+ if(board[i])continue;
+
+ const m=FULL&~(
+ rm[rowOf(i)]|
+ cm[colOf(i)]|
+ bm[blockOf(i)]
+ );
+
+ const size=popCount[m];
+
+ if(!size)return;
+
+ if(size<min){
+
+ min=size;
+ best=i;
+ bestMask=m;
+
+ if(size===1)break;
+
+ }
+
+ }
+
+ if(best<0){
+
+ count++;
+ return;
+
+ }
+
+ const r=rowOf(best);
+ const c=colOf(best);
+ const b=blockOf(best);
+
+ while(bestMask){
+
+ const m=bestMask&-bestMask;
+
+ bestMask^=m;
+
+ board[best]=bitNumber(m);
+
+ rm[r]|=m;
+ cm[c]|=m;
+ bm[b]|=m;
+
+ search();
+
+ board[best]=0;
+
+ rm[r]&=~m;
+ cm[c]&=~m;
+ bm[b]&=~m;
+
+ if(count>=limit||aborted)return;
+
+ }
+
+ }
+
+ search();
+
+ return {count,nodes,aborted};
+
+}
+
+// LOGISCHE SCHWIERIGKEITSANALYSE
+
+function ratePuzzle(input){
+
+ const board=input.map(Number);
+
+ const masks=new Int32Array(81);
+
+ let highest=1;
+
+ const stats={
+ singles:0,
+ hidden:0,
+ locked:0,
+ pairs:0,
+ xwing:0
+ };
+
+ for(let i=0;i<81;i++){
+
+ if(board[i])continue;
+
+ let used=0;
+
+ for(const j of peers[i]){
+
+ if(board[j])used|=bit(board[j]);
+
+ }
+
+ masks[i]=FULL&~used;
+
+ }
+
+ function place(i,n){
+
+ const m=bit(n);
+
+ board[i]=n;
+ masks[i]=0;
+
+ for(const j of peers[i]){
+
+ if(!board[j])masks[j]&=~m;
+
+ }
+
+ }
+
+ function remove(i,m){
+
+ if(board[i])return false;
+
+ const old=masks[i];
+
+ masks[i]&=~m;
+
+ return old!==masks[i];
+
+ }
+
+ function locations(group,m){
+
+ return group.ids.filter(
+ i=>!board[i]&&(masks[i]&m)
+ );
+
+ }
+
+ // Stufe 3: Block-Zeilen-Interaktion
+
+ function lockedCandidates(){
+
+ for(const group of groups){
+
+ for(let n=1;n<=9;n++){
+
+ const m=bit(n);
+
+ const loc=locations(group,m);
+
+ if(loc.length<2)continue;
+
+ let changed=false;
+
+ if(group.type==='block'){
+
+ const r=rowOf(loc[0]);
+ const c=colOf(loc[0]);
+
+ if(loc.every(i=>rowOf(i)===r)){
+
+ for(const i of rows[r].ids){
+
+ if(blockOf(i)!==group.index){
+
+ if(remove(i,m))changed=true;
+
+ }
+
+ }
+
+ }
+
+ if(loc.every(i=>colOf(i)===c)){
+
+ for(const i of cols[c].ids){
+
+ if(blockOf(i)!==group.index){
+
+ if(remove(i,m))changed=true;
+
+ }
+
+ }
+
+ }
+
+ }else{
+
+ const b=blockOf(loc[0]);
+
+ if(loc.every(i=>blockOf(i)===b)){
+
+ for(const i of blocks[b].ids){
+
+ if(!group.ids.includes(i)){
+
+ if(remove(i,m))changed=true;
+
+ }
+
+ }
+
+ }
+
+ }
+
+ if(changed)return true;
+
+ }
+
+ }
+
+ return false;
+
+ }
+
+ // Stufe 3: Offene Zahlenpaare
+
+ function nakedPairs(){
+
+ for(const group of groups){
+
+ const pairMasks=new Map();
+
+ for(const i of group.ids){
+
+ if(board[i]||popCount[masks[i]]!==2)
+ continue;
+
+ const m=masks[i];
+
+ if(!pairMasks.has(m)){
+ pairMasks.set(m,[]);
+ }
+
+ pairMasks.get(m).push(i);
+
+ }
+
+ for(const [m,ids] of pairMasks){
+
+ if(ids.length!==2)continue;
+
+ let changed=false;
+
+ for(const i of group.ids){
+
+ if(!ids.includes(i)){
+
+ if(remove(i,m))changed=true;
+
+ }
+
+ }
+
+ if(changed)return true;
+
+ }
+
+ }
+
+ return false;
+
+ }
+
+ // Stufe 4: Verdeckte Zahlenpaare
+
+ function hiddenPairs(){
+
+ for(const group of groups){
+
+ for(let a=1;a<=8;a++)
+ for(let b=a+1;b<=9;b++){
+
+ const ma=bit(a);
+ const mb=bit(b);
+
+ const pa=locations(group,ma);
+ const pb=locations(group,mb);
+
+ if(
+ pa.length!==2||
+ pb.length!==2||
+ pa[0]!==pb[0]||
+ pa[1]!==pb[1]
+ )continue;
+
+ let changed=false;
+
+ for(const i of pa){
+
+ if(remove(i,FULL&~(ma|mb))){
+ changed=true;
+ }
+
+ }
+
+ if(changed)return true;
+
+ }
+
+ }
+
+ return false;
+
+ }
+
+ // Stufe 4: X-Wing
+
+ function xWing(){
+
+ for(let n=1;n<=9;n++){
+
+ const m=bit(n);
+
+ for(const transpose of [false,true]){
+
+ const lines=transpose?cols:rows;
+
+ const cross=transpose?rowOf:colOf;
+
+ const positions=lines.map(
+ group=>locations(group,m).map(cross)
+ );
+
+ for(let a=0;a<8;a++)
+ for(let b=a+1;b<9;b++){
+
+ const pa=positions[a];
+ const pb=positions[b];
+
+ if(
+ pa.length!==2||
+ pb.length!==2||
+ pa[0]!==pb[0]||
+ pa[1]!==pb[1]
+ )continue;
+
+ let changed=false;
+
+ for(let k=0;k<9;k++){
+
+ if(k===a||k===b)continue;
+
+ for(const p of pa){
+
+ const i=transpose
+ ?p*9+k:k*9+p;
+
+ if(remove(i,m))changed=true;
+
+ }
+
+ }
+
+ if(changed)return true;
+
+ }
+
+ }
+
+ }
+
+ return false;
+
+ }
+
+ for(let step=0;step<1000;step++){
+
+ if(board.every(n=>n!==0)){
+
+ return {
+ level:highest,
+ stats,
+ solved:true,
+ remaining:0
+ };
+
+ }
+
+ if(board.some(
+ (n,i)=>!n&&!masks[i]
+ )){
+
+ return {
+ level:0,
+ stats,
+ solved:false,
+ invalid:true
+ };
+
+ }
+
+ // Stufe 1: Eindeutiges Feld
+
+ let found=-1;
+
+ for(let i=0;i<81;i++){
+
+ if(!board[i]&&popCount[masks[i]]===1){
+
+ found=i;
+ break;
+
+ }
+
+ }
+
+ if(found>=0){
+
+ place(found,bitNumber(masks[found]));
+
+ stats.singles++;
+ continue;
+
+ }
+
+ // Stufe 2: Eindeutige Position
+
+ let hidden=null;
+
+ outer:
+ for(const group of groups){
+
+ for(let n=1;n<=9;n++){
+
+ if(group.ids.some(i=>board[i]===n))
+ continue;
+
+ const loc=locations(group,bit(n));
+
+ if(loc.length===1){
+
+ hidden={i:loc[0],n};
+ break outer;
+
+ }
+
+ }
+
+ }
+
+ if(hidden){
+
+ place(hidden.i,hidden.n);
+
+ highest=Math.max(highest,2);
+ stats.hidden++;
+
+ continue;
+
+ }
+
+ // Stufe 3: Ausschlussverfahren
+
+ if(lockedCandidates()){
+
+ highest=Math.max(highest,3);
+ stats.locked++;
+
+ continue;
+
+ }
+
+ if(nakedPairs()){
+
+ highest=Math.max(highest,3);
+ stats.pairs++;
+
+ continue;
+
+ }
+
+ // Stufe 4: Fortgeschritten
+
+ if(hiddenPairs()){
+
+ highest=Math.max(highest,4);
+ stats.pairs++;
+
+ continue;
+
+ }
+
+ if(xWing()){
+
+ highest=Math.max(highest,4);
+ stats.xwing++;
+
+ continue;
+
+ }
+
+ // Stufe 5: Mit den implementierten
+ // Strategien nicht vollständig lösbar.
+
+ return {
+ level:5,
+ stats,
+ solved:false,
+ remaining:board.filter(n=>!n).length
+ };
+
+ }
+
+ return {
+ level:5,
+ stats,
+ solved:false,
+ remaining:board.filter(n=>!n).length
+ };
+
+}
+
+// GENERIERUNG
+
+const pause=ms=>
+ new Promise(resolve=>setTimeout(resolve,ms));
+
+q('generateOpen').onclick=()=>{
+
+ if(busy)return;
+
+ q('generator').hidden=
+ !q('generator').hidden;
+
+ q('photoPanel').hidden=true;
+
+ q('generateProgress').textContent='';
+
+};
+
+q('cancelGenerate').onclick=()=>{
+
+ if(generating){
+
+ generationCancelled=true;
+
+ q('generateProgress').textContent=
+ 'Generierung wird abgebrochen …';
+
+ }else{
+
+ q('generator').hidden=true;
+
+ }
+
+};
+
+q('generate').onclick=async()=>{
+
+ if(busy)return;
+
+ const wanted=Number(
+ q('difficulty').value
+ );
+
+ busy=true;
+ generating=true;
+ generationCancelled=false;
+
+ buttons();
+
+ const ranges={
+ 1:[36,45],
+ 2:[30,39],
+ 3:[25,34],
+ 4:[23,33],
+ 5:[22,32]
+ };
+
+ const [minClues,maxClues]=ranges[wanted];
+
+ let result=null;
+ let attempts=0;
+
+ const started=Date.now();
+
+ try{
+
+ while(
+ !generationCancelled&&
+ !result&&
+ attempts<250&&
+ Date.now()-started<90000
+ ){
+
+ attempts++;
+
+ q('generateProgress').textContent=
+ difficultyNames[wanted]+
+ ' – Sudoku wird gesucht …\n'+
+ 'Versuch '+attempts;
+
+ await pause(0);
+
+ const puzzle=randomSolution();
+
+ let clues=81;
+
+ const order=shuffle(sequence(81));
+
+ for(let k=0;k<order.length;k++){
+
+ if(generationCancelled)break;
+
+ if(Date.now()-started>=90000)break;
+
+ const i=order[k];
+
+ const old=puzzle[i];
+
+ puzzle[i]=0;
+
+ const check=countSolutions(puzzle,2);
+
+ if(check.aborted||check.count!==1){
+
+ puzzle[i]=old;
+
+ }else{
+
+ clues--;
+
+ if(
+ clues<=maxClues&&
+ clues>=minClues
+ ){
+
+ const rating=ratePuzzle(puzzle);
+
+ if(rating.level===wanted){
+
+ result={
+ puzzle:puzzle.slice(),
+ rating
+ };
+
+ break;
+
+ }
+
+ }
+
+ if(clues<=minClues)break;
+
+ }
+
+ if(k%5===0)await pause(0);
+
+ }
+
+ }
+
+ if(generationCancelled){
+
+ q('generateProgress').textContent=
+ 'Generierung abgebrochen.';
+
+ return;
+
+ }
+
+ if(!result){
+
+ q('generateProgress').textContent=
+ 'Kein Sudoku der gewünschten Stufe innerhalb der Suchzeit gefunden. Bitte nochmals versuchen.';
+
+ return;
+
+ }
+
+ // Abschliessende unabhängige Prüfung
+ // der eindeutigen Lösung.
+
+ const verification=countSolutions(
+ result.puzzle,2
+ );
+
+ if(
+ verification.aborted||
+ verification.count!==1
+ ){
+
+ throw Error(
+ 'Eindeutige Lösung konnte nicht bestätigt werden.'
+ );
+
+ }
+
+ const game=newGame();
+
+ game.name+=' – '+difficultyNames[wanted];
+
+ game.original=result.puzzle.map(String);
+ game.values=game.original.slice();
+ game.draft=false;
+ game.difficulty=wanted;
+
+ game.rating=result.rating.stats;
+
+ const emptyIndex=db.games.findIndex(
+ isEmpty
+ );
+
+ if(emptyIndex>=0){
+
+ db.games[emptyIndex]=game;
+ db.index=emptyIndex;
+
+ }else{
+
+ db.games.push(game);
+ db.index=db.games.length-1;
+
+ }
+
+ q('generator').hidden=true;
+
+ refresh();
+
+ q('status').textContent=
+ 'Neues Sudoku generiert. '+
+ 'Schwierigkeitsgrad: '+
+ difficultyNames[wanted]+
+ '. Genau eine mathematische Lösung bestätigt.';
+
+ }catch(e){
+
+ q('generateProgress').textContent=
+ 'Generierung fehlgeschlagen: '+e.message;
+
+ }finally{
+
+ busy=false;
+ generating=false;
+
+ buttons();
+
+ }
+
+};
+
+// ====================================
+// FOTOIMPORT
+// ====================================
 
 let corners=[];
 let url='';
@@ -1652,11 +2580,11 @@ function validCorners(){
 
  for(let i=0;i<4;i++){
 
- let a=corners[i];
- let b=corners[(i+1)%4];
- let c=corners[(i+2)%4];
+ const a=corners[i];
+ const b=corners[(i+1)%4];
+ const c=corners[(i+2)%4];
 
- let cross=
+ const cross=
  (b[0]-a[0])*(c[1]-b[1])-
  (b[1]-a[1])*(c[0]-b[0]);
 
@@ -1679,8 +2607,8 @@ function paintCorners(){
 
  corners.forEach((p,i)=>{
 
- let x=p[0]*crop.width;
- let y=p[1]*crop.height;
+ const x=p[0]*crop.width;
+ const y=p[1]*crop.height;
 
  if(i===0)cc.moveTo(x,y);
  else cc.lineTo(x,y);
@@ -1693,14 +2621,13 @@ function paintCorners(){
 
  corners.forEach((p,i)=>{
 
- let x=p[0]*crop.width;
- let y=p[1]*crop.height;
+ const x=p[0]*crop.width;
+ const y=p[1]*crop.height;
 
  cc.beginPath();
 
  cc.arc(
- x,y,
- i===dragging?12:10,
+ x,y,i===dragging?12:10,
  0,Math.PI*2
  );
 
@@ -1780,16 +2707,11 @@ function showLoupe(p){
  lc.lineTo(250,125);
  lc.stroke();
 
- let left=Math.max(
- 0,Math.min(
- crop.width-131,
- x-65
- )
+ const left=Math.max(
+ 0,Math.min(crop.width-131,x-65)
  );
 
- let top=y>145
- ?y-145
- :y+22;
+ const top=y>145?y-145:y+22;
 
  loupe.style.left=left+'px';
  loupe.style.top=top+'px';
@@ -1804,21 +2726,23 @@ crop.onpointerdown=e=>{
 
  e.preventDefault();
 
- let p=pointerPosition(e);
+ const p=pointerPosition(e);
 
  let nearest=-1;
  let distance=Infinity;
 
  corners.forEach((c,i)=>{
 
- let d=Math.hypot(
+ const d=Math.hypot(
  (c[0]-p[0])*crop.width,
  (c[1]-p[1])*crop.height
  );
 
  if(d<distance){
+
  distance=d;
  nearest=i;
+
  }
 
  });
@@ -1837,14 +2761,9 @@ crop.onpointerdown=e=>{
  corners.push(p);
 
  dragging=corners.length-1;
-
  dragOffset=[0,0];
 
- }else{
-
- return;
-
- }
+ }else return;
 
  activePointer=e.pointerId;
 
@@ -1865,7 +2784,7 @@ crop.onpointermove=e=>{
 
  e.preventDefault();
 
- let p=pointerPosition(e);
+ const p=pointerPosition(e);
 
  corners[dragging]=[
 
@@ -1893,6 +2812,7 @@ function endDrag(e){
 
  dragging=-1;
  activePointer=null;
+
  loupe.hidden=true;
 
  paintCorners();
@@ -1910,7 +2830,13 @@ crop.onlostpointercapture=endDrag;
 
 q('photo').onclick=()=>{
 
- if(!busy)q('file').click();
+ if(!busy){
+
+ q('generator').hidden=true;
+
+ q('file').click();
+
+ }
 
 };
 
@@ -1936,7 +2862,6 @@ q('file').onchange=()=>{
  pic.onload=()=>{
 
  paintCorners();
-
  autoCorners();
 
  };
@@ -1956,7 +2881,7 @@ q('file').onchange=()=>{
 
 q('corners').onclick=()=>{
 
- if(!busy){
+ if(busy)return;
 
  corners=[];
  dragging=-1;
@@ -1968,8 +2893,6 @@ q('corners').onclick=()=>{
 
  q('progress').textContent=
  'Vier Ecken wählen: oben links, oben rechts, unten rechts, unten links.';
-
- }
 
 };
 
@@ -1988,7 +2911,9 @@ if(window.ResizeObserver){
 
  new ResizeObserver(()=>{
 
- if(!q('photoPanel').hidden)paintCorners();
+ if(!q('photoPanel').hidden){
+ paintCorners();
+ }
 
  }).observe(pic);
 
@@ -2028,10 +2953,8 @@ function autoCorners(){
  const c=document.createElement('canvas');
 
  const k=Math.min(
- 1,
- 700/Math.max(
- pic.naturalWidth,
- pic.naturalHeight
+ 1,700/Math.max(
+ pic.naturalWidth,pic.naturalHeight
  )
  );
 
@@ -2051,7 +2974,7 @@ function autoCorners(){
 
  const dark=(i,j)=>{
 
- let p=4*(j*w+i);
+ const p=4*(j*w+i);
 
  return (
  .299*d[p]+
@@ -2063,10 +2986,10 @@ function autoCorners(){
 
  function runs(horizontal){
 
- let out=[];
+ const out=[];
 
- let a=horizontal?h:w;
- let b=horizontal?w:h;
+ const a=horizontal?h:w;
+ const b=horizontal?w:h;
 
  for(let i=0;i<a;i++){
 
@@ -2097,10 +3020,7 @@ function autoCorners(){
  if(best>b*.24){
 
  out.push({
- i,
- at,
- end:at+best,
- len:best
+ i,at,end:at+best,len:best
  });
 
  }
@@ -2111,34 +3031,35 @@ function autoCorners(){
 
  }
 
- let H=runs(true);
- let V=runs(false);
+ const H=runs(true);
+ const V=runs(false);
+
  let best=null;
  let score=0;
 
- for(let t of H)
- for(let b of H){
+ for(const t of H)
+ for(const b of H){
 
- let size=b.i-t.i;
+ const size=b.i-t.i;
 
  if(
  size<h*.2||
  Math.abs(t.len-b.len)>size*.3
  )continue;
 
- let l=(t.at+b.at)/2;
- let r=(t.end+b.end)/2;
+ const l=(t.at+b.at)/2;
+ const r=(t.end+b.end)/2;
 
  if(Math.abs((r-l)/size-1)>.18)
  continue;
 
- let vl=V.find(v=>
+ const vl=V.find(v=>
  Math.abs(v.i-l)<size*.04&&
  Math.abs(v.at-t.i)<size*.07&&
  Math.abs(v.end-b.i)<size*.07
  );
 
- let vr=V.find(v=>
+ const vr=V.find(v=>
  Math.abs(v.i-r)<size*.04&&
  Math.abs(v.at-t.i)<size*.07&&
  Math.abs(v.end-b.i)<size*.07
@@ -2168,12 +3089,12 @@ function autoCorners(){
 
  }else{
 
- let side=Math.min(w,h)*.85;
+ const side=Math.min(w,h)*.85;
 
- let l=(w-side)/2/w;
- let r=(w+side)/2/w;
- let t=(h-side)/2/h;
- let b=(h+side)/2/h;
+ const l=(w-side)/2/w;
+ const r=(w+side)/2/w;
+ const t=(h-side)/2/h;
+ const b=(h+side)/2/h;
 
  corners=[
  [l,t],[r,t],[r,b],[l,b]
@@ -2194,24 +3115,25 @@ q('autoCorners').onclick=autoCorners;
 
 function warp(points,u,v){
 
- let [a,b,c,d]=points;
+ const [a,b,c,d]=points;
 
- let dx=b[0]-c[0];
- let dy=d[0]-c[0];
- let ex=b[1]-c[1];
- let ey=d[1]-c[1];
+ const dx=b[0]-c[0];
+ const dy=d[0]-c[0];
+ const ex=b[1]-c[1];
+ const ey=d[1]-c[1];
 
- let sx=a[0]-b[0]+c[0]-d[0];
- let sy=a[1]-b[1]+c[1]-d[1];
+ const sx=a[0]-b[0]+c[0]-d[0];
+ const sy=a[1]-b[1]+c[1]-d[1];
 
- let det=dx*ey-dy*ex;
+ const det=dx*ey-dy*ex;
 
- if(Math.abs(det)<1e-8)
+ if(Math.abs(det)<1e-8){
  throw Error('Ungültige Rasterecken');
+ }
 
- let g=(sx*ey-dy*sy)/det;
- let h=(dx*sy-sx*ex)/det;
- let z=1+g*u+h*v;
+ const g=(sx*ey-dy*sy)/det;
+ const h=(dx*sy-sx*ex)/det;
+ const z=1+g*u+h*v;
 
  return [
 
@@ -2227,53 +3149,52 @@ function warp(points,u,v){
 
 function rectify(){
 
- let src=document.createElement('canvas');
+ const src=document.createElement('canvas');
 
- let scale=Math.min(
+ const scale=Math.min(
  1,2400/Math.max(
- pic.naturalWidth,
- pic.naturalHeight
+ pic.naturalWidth,pic.naturalHeight
  )
  );
 
  src.width=Math.round(pic.naturalWidth*scale);
  src.height=Math.round(pic.naturalHeight*scale);
 
- let sc=src.getContext('2d');
+ const sc=src.getContext('2d');
 
  sc.drawImage(pic,0,0,src.width,src.height);
 
- let p=sc.getImageData(
+ const p=sc.getImageData(
  0,0,src.width,src.height
  ).data;
 
- let dst=document.createElement('canvas');
+ const dst=document.createElement('canvas');
 
  dst.width=dst.height=900;
 
- let dc=dst.getContext('2d');
+ const dc=dst.getContext('2d');
 
- let im=dc.createImageData(900,900);
+ const im=dc.createImageData(900,900);
 
  for(let y=0;y<900;y++)
  for(let x=0;x<900;x++){
 
- let [u,v]=warp(
+ const [u,v]=warp(
  corners,x/899,y/899
  );
 
- let ix=Math.max(0,Math.min(
+ const ix=Math.max(0,Math.min(
  src.width-1,
  Math.round(u*(src.width-1))
  ));
 
- let iy=Math.max(0,Math.min(
+ const iy=Math.max(0,Math.min(
  src.height-1,
  Math.round(v*(src.height-1))
  ));
 
- let k=4*(iy*src.width+ix);
- let j=4*(y*900+x);
+ const k=4*(iy*src.width+ix);
+ const j=4*(y*900+x);
 
  im.data[j]=p[k];
  im.data[j+1]=p[k+1];
@@ -2288,16 +3209,14 @@ function rectify(){
 
 }
 
-// ZIFFERNAUFBEREITUNG
+// SCHWARZE UND FARBIGE ZIFFERN
 
 function prepare(rect,r,c,offset=0){
 
  const W=80;
 
  const p=rect.getContext('2d').getImageData(
- c*100+10,
- r*100+10,
- W,W
+ c*100+10,r*100+10,W,W
  ).data;
 
  const gray=[];
@@ -2305,22 +3224,18 @@ function prepare(rect,r,c,offset=0){
 
  for(let i=0;i<p.length;i+=4){
 
- let red=p[i];
- let green=p[i+1];
- let blue=p[i+2];
+ const red=p[i];
+ const green=p[i+1];
+ const blue=p[i+2];
 
- let lum=
- .299*red+
- .587*green+
- .114*blue;
+ const lum=
+ .299*red+.587*green+.114*blue;
 
- let low=Math.min(red,green,blue);
- let high=Math.max(red,green,blue);
+ const low=Math.min(red,green,blue);
+ const high=Math.max(red,green,blue);
 
- let saturation=high-low;
-
- let z=Math.round(
- saturation>45
+ const z=Math.round(
+ high-low>45
  ?Math.min(lum,low+20)
  :lum
  );
@@ -2336,10 +3251,7 @@ function prepare(rect,r,c,offset=0){
  (a,n,i)=>a+n*i,0
  );
 
- let w=0;
- let vsum=0;
- let best=-1;
- let t=0;
+ let w=0,vsum=0,best=-1,t=0;
 
  for(let i=0;i<256;i++){
 
@@ -2348,7 +3260,7 @@ function prepare(rect,r,c,offset=0){
 
  if(!w||w===total)continue;
 
- let v=w*(total-w)*
+ const v=w*(total-w)*
  (vsum/w-(sum-vsum)/(total-w))**2;
 
  if(v>best){
@@ -2367,7 +3279,6 @@ function prepare(rect,r,c,offset=0){
  t=Math.min(t+offset,bg-22);
 
  const mask=gray.map(z=>z<=t);
-
  const seen=new Uint8Array(total);
 
  const parts=[];
@@ -2376,8 +3287,8 @@ function prepare(rect,r,c,offset=0){
 
  if(!mask[i]||seen[i])continue;
 
- let stack=[i];
- let pts=[];
+ const stack=[i];
+ const pts=[];
 
  let x0=W,y0=W,x1=0,y1=0;
 
@@ -2385,10 +3296,10 @@ function prepare(rect,r,c,offset=0){
 
  while(stack.length){
 
- let j=stack.pop();
+ const j=stack.pop();
 
- let x=j%W;
- let y=Math.floor(j/W);
+ const x=j%W;
+ const y=Math.floor(j/W);
 
  pts.push(j);
 
@@ -2400,9 +3311,9 @@ function prepare(rect,r,c,offset=0){
  for(let dy=-1;dy<=1;dy++)
  for(let dx=-1;dx<=1;dx++){
 
- let a=x+dx;
- let b=y+dy;
- let k=b*W+a;
+ const a=x+dx;
+ const b=y+dy;
+ const k=b*W+a;
 
  if(
  a>=0&&a<W&&
@@ -2419,15 +3330,13 @@ function prepare(rect,r,c,offset=0){
 
  }
 
- let h=y1-y0+1;
- let ww=x1-x0+1;
+ const h=y1-y0+1;
+ const ww=x1-x0+1;
 
  if(
  pts.length>=35&&
- h>=16&&
- ww>=4&&
- h<=74&&
- ww<=65&&
+ h>=16&&ww>=4&&
+ h<=74&&ww<=65&&
  Math.abs((x0+x1)/2-W/2)<20&&
  Math.abs((y0+y1)/2-W/2)<20
  ){
@@ -2444,7 +3353,7 @@ function prepare(rect,r,c,offset=0){
  (a,b)=>b.pts.length-a.pts.length
  );
 
- let z=parts[0];
+ const z=parts[0];
 
  if(!z)return null;
 
@@ -2452,27 +3361,27 @@ function prepare(rect,r,c,offset=0){
 
  tile.width=tile.height=160;
 
- let tc=tile.getContext('2d');
+ const tc=tile.getContext('2d');
 
  tc.fillStyle='white';
  tc.fillRect(0,0,160,160);
 
- let scale=100/Math.max(
+ const scale=100/Math.max(
  z.x1-z.x0+1,
  z.y1-z.y0+1
  );
 
- let ox=(
+ const ox=(
  160-(z.x1-z.x0+1)*scale
  )/2;
 
- let oy=(
+ const oy=(
  160-(z.y1-z.y0+1)*scale
  )/2;
 
  tc.fillStyle='black';
 
- for(let j of z.pts){
+ for(const j of z.pts){
 
  tc.fillRect(
  ox+(j%W-z.x0)*scale,
@@ -2487,7 +3396,7 @@ function prepare(rect,r,c,offset=0){
 
 }
 
-// ZIFFERNSIGNATUR
+// ZIFFERNSIGNATUREN
 
 function signature(tile){
 
@@ -2525,18 +3434,17 @@ function signature(tile){
  cx.fillStyle='white';
  cx.fillRect(0,0,32,32);
 
- let ww=x1-x0+1;
- let hh=y1-y0+1;
+ const ww=x1-x0+1;
+ const hh=y1-y0+1;
 
- let scale=26/Math.max(ww,hh);
+ const scale=26/Math.max(ww,hh);
 
  cx.drawImage(
  tile,
  x0,y0,ww,hh,
  (32-ww*scale)/2,
  (32-hh*scale)/2,
- ww*scale,
- hh*scale
+ ww*scale,hh*scale
  );
 
  const data=cx.getImageData(
@@ -2554,8 +3462,7 @@ function distance(a,b){
 
  if(!a||!b)return 1;
 
- let d=0;
- let u=0;
+ let d=0,u=0;
 
  for(let i=0;i<a.length;i++){
 
@@ -2568,30 +3475,24 @@ function distance(a,b){
 
 }
 
-// SCHRIFTVORLAGEN
-
 function makeTemplates(){
 
  const out=[];
 
  const fonts=[
- 'Arial',
- 'Helvetica',
- 'Verdana',
- 'Georgia',
- 'Times New Roman',
- 'system-ui'
+ 'Arial','Helvetica','Verdana',
+ 'Georgia','Times New Roman','system-ui'
  ];
 
  for(const n of digits)
  for(const font of fonts)
  for(const weight of [400,600,700,900]){
 
- let c=document.createElement('canvas');
+ const c=document.createElement('canvas');
 
  c.width=c.height=160;
 
- let ctx=c.getContext('2d');
+ const ctx=c.getContext('2d');
 
  ctx.fillStyle='white';
  ctx.fillRect(0,0,160,160);
@@ -2605,15 +3506,9 @@ function makeTemplates(){
 
  ctx.fillText(n,80,80);
 
- let shape=signature(c);
+ const shape=signature(c);
 
- if(shape){
-
- out.push({
- n,shape
- });
-
- }
+ if(shape)out.push({n,shape});
 
  }
 
@@ -2633,13 +3528,13 @@ function countHoles(tile){
 
  const seen=new Uint8Array(w*h);
 
- let holes=[];
+ const holes=[];
 
  for(let i=0;i<w*h;i++){
 
  if(seen[i]||data[i*4]<160)continue;
 
- let stack=[i];
+ const stack=[i];
 
  seen[i]=1;
 
@@ -2649,10 +3544,10 @@ function countHoles(tile){
 
  while(stack.length){
 
- let j=stack.pop();
+ const j=stack.pop();
 
- let x=j%w;
- let y=Math.floor(j/w);
+ const x=j%w;
+ const y=Math.floor(j/w);
 
  size++;
  sumY+=y;
@@ -2663,16 +3558,14 @@ function countHoles(tile){
  )border=true;
 
  for(const [a,b] of [
- [x-1,y],
- [x+1,y],
- [x,y-1],
- [x,y+1]
+ [x-1,y],[x+1,y],
+ [x,y-1],[x,y+1]
  ]){
 
  if(a<0||b<0||a>=w||b>=h)
  continue;
 
- let k=b*w+a;
+ const k=b*w+a;
 
  if(!seen[k]&&data[k*4]>=160){
 
@@ -2688,8 +3581,7 @@ function countHoles(tile){
  if(!border&&size>=25){
 
  holes.push({
- size,
- y:sumY/size
+ size,y:sumY/size
  });
 
  }
@@ -2702,11 +3594,11 @@ function countHoles(tile){
 
 function matchTemplates(shape,templates){
 
- let scores={};
+ const scores={};
 
  for(const t of templates){
 
- let d=distance(shape,t.shape);
+ const d=distance(shape,t.shape);
 
  scores[t.n]=Math.min(
  scores[t.n]??1,d
@@ -2719,14 +3611,13 @@ function matchTemplates(shape,templates){
 
 }
 
-// MEHRSTUFIGE ZAHLENERKENNUNG
-
 async function recognizeCell(
  worker,rect,r,c,templates
  ){
 
- let attempts=[];
- let shapes=[];
+ const attempts=[];
+ const shapes=[];
+
  let eights=0;
 
  for(const offset of [0,-18,18]){
@@ -2735,15 +3626,15 @@ async function recognizeCell(
 
  if(!tile)continue;
 
- let shape=signature(tile);
+ const shape=signature(tile);
 
  if(shape)shapes.push(shape);
 
- let holes=countHoles(tile);
+ const holes=countHoles(tile);
 
  if(holes.length===2){
 
- let gap=Math.abs(
+ const gap=Math.abs(
  holes[0].y-holes[1].y
  );
 
@@ -2788,9 +3679,9 @@ async function recognizeCell(
  (a,b)=>b.confidence-a.confidence
  );
 
- let best=attempts[0];
+ const best=attempts[0];
 
- let shape=best?.shape||shapes[0];
+ const shape=best?.shape||shapes[0];
 
  let n=best?.n||'0';
 
@@ -2800,14 +3691,15 @@ async function recognizeCell(
  a=>a.n!==n&&a.confidence>=60
  );
 
- let ranked=matchTemplates(shape,templates);
+ const ranked=matchTemplates(
+ shape,templates
+ );
 
- let first=ranked[0];
- let second=ranked[1];
+ const first=ranked[0];
+ const second=ranked[1];
 
- let margin=first&&second
- ?second[1]-first[1]
- :0;
+ const margin=first&&second
+ ?second[1]-first[1]:0;
 
  if(
  eights>=1&&
@@ -2826,15 +3718,11 @@ async function recognizeCell(
 
  }
 
- if(
- n==='0'||
- confidence<65
- ){
+ if(n==='0'||confidence<65){
 
  if(
  first&&second&&
- first[1]<.36&&
- margin>.055
+ first[1]<.36&&margin>.055
  ){
 
  n=first[0];
@@ -2846,10 +3734,8 @@ async function recognizeCell(
  }
 
  if(
- first&&
- first[0]!==n&&
- first[1]<.30&&
- margin>.08
+ first&&first[0]!==n&&
+ first[1]<.30&&margin>.08
  ){
 
  ambiguous=true;
@@ -2857,10 +3743,7 @@ async function recognizeCell(
  }
 
  return {
- n,
- confidence,
- shape,
- ambiguous
+ n,confidence,shape,ambiguous
  };
 
 }
@@ -2885,12 +3768,12 @@ q('scan').onclick=async()=>{
  q('progress').textContent=
  'Bild wird entzerrt …';
 
- let rect=rectify();
+ const rect=rectify();
 
  q('progress').textContent=
  'Ziffernvorlagen werden vorbereitet …';
 
- let templates=makeTemplates();
+ const templates=makeTemplates();
 
  q('progress').textContent=
  'OCR wird geladen …';
@@ -2907,19 +3790,17 @@ q('scan').onclick=async()=>{
 
  });
 
- let cells=[];
- let out=[];
- let uncertain=[];
+ const cells=[];
+ const out=[];
+ const uncertain=[];
 
  for(let r=0;r<9;r++)
  for(let c=0;c<9;c++){
 
  cells.push(
-
  await recognizeCell(
  worker,rect,r,c,templates
  )
-
  );
 
  q('progress').textContent=
@@ -2939,7 +3820,7 @@ q('scan').onclick=async()=>{
 
  for(let i=0;i<81;i++){
 
- let x=cells[i];
+ const x=cells[i];
 
  let n=x.n;
 
@@ -2948,7 +3829,7 @@ q('scan').onclick=async()=>{
  (x.confidence<80||x.ambiguous)
  ){
 
- let ranked=matchTemplates(
+ const ranked=matchTemplates(
  x.shape,localTemplates
  );
 
@@ -2985,15 +3866,14 @@ q('scan').onclick=async()=>{
  }
 
  g.original=empty.split('');
-
  g.values=out;
-
  g.draft=true;
-
  g.uncertain=uncertain;
-
  g.undoHistory=[];
  g.redoHistory=[];
+
+ delete g.difficulty;
+ delete g.rating;
 
  g.reference=rect.toDataURL(
  'image/jpeg',.75
@@ -3052,7 +3932,8 @@ const actualRemoved=Math.max(
 if(actualRemoved>0){
 
  q('status').textContent=
- actualRemoved+' leere Sudoku(s) automatisch gelöscht.';
+ actualRemoved+
+ ' leere Sudoku(s) automatisch gelöscht.';
 
 }
 

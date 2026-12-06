@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Sudoku">
-<title>Sudoku 2.8</title>
+<title>Sudoku 2.9</title>
 <link rel="icon" href="icon.png">
 <link rel="apple-touch-icon" href="icon.png">
 
@@ -30,10 +30,15 @@ button,select{
 button{color:#1768df}
 button:disabled{opacity:.45}
 #delete{color:#b00020}
-#help.active{
+.helpChoice.active{
  background:#d5ebd6;
  color:#246b35;
  border-color:#39834b
+}
+#helpBar{
+ display:flex;
+ flex-wrap:wrap;
+ align-items:center
 }
 .board{
  position:relative;
@@ -269,7 +274,7 @@ input:focus{
 <body>
 <main>
 
-<h1>Sudoku 2.8</h1>
+<h1>Sudoku 2.9</h1>
 
 <div>
 <select id="games" aria-label="Gespeicherte Sudokus"></select>
@@ -287,8 +292,10 @@ input:focus{
 </div>
 
 <div id="helpBar">
-<button id="help">Spielhilfen AUS</button>
-<button id="hint" disabled>Tipp</button>
+<button id="help0" class="helpChoice">AUS</button>
+<button id="help1" class="helpChoice">Spielhilfe 1</button>
+<button id="help2" class="helpChoice">Spielhilfe 2</button>
+<button id="hint" hidden>Tipp</button>
 </div>
 
 <div id="legend" hidden>
@@ -377,7 +384,7 @@ let db={
  index:0,
  games:[fresh('Sudoku 1')],
  lastNumber:1,
- helpEnabled:false
+ helpLevel:0
 };
 
 let busy=false;
@@ -388,7 +395,11 @@ try{
  if(Array.isArray(x?.games)&&x.games.length)db=x;
 }catch(e){}
 
-db.helpEnabled=db.helpEnabled===true;
+// Bisherige Spielhilfe-Einstellung übernehmen
+
+if(![0,1,2].includes(db.helpLevel)){
+ db.helpLevel=db.helpEnabled===true?2:0;
+}
 
 function save(){
  try{
@@ -574,10 +585,14 @@ function buttons(){
  q('redo').disabled=
  busy||!g.redoHistory.length;
 
- q('help').disabled=busy||editing;
+ for(let i=0;i<=2;i++){
+
+ q('help'+i).disabled=busy||editing;
+
+ }
 
  q('hint').disabled=
- busy||editing||!db.helpEnabled;
+ busy||editing||db.helpLevel!==2;
 
 }
 
@@ -589,7 +604,7 @@ function clearHint(){
 
  q('hintText').textContent='';
 
- Array.from(q('grid').children)
+ q('grid').querySelectorAll('.cell')
  .forEach(c=>c.classList.remove('hint'));
 
 }
@@ -648,36 +663,45 @@ q('redo').onclick=()=>{
 
 };
 
-// SPIELHILFEN
+// ZWEISTUFIGE SPIELHILFE
 
 function helpButton(){
 
- q('help').textContent=
- 'Spielhilfen '+(db.helpEnabled?'EIN':'AUS');
+ for(let i=0;i<=2;i++){
 
- q('help').classList.toggle(
- 'active',db.helpEnabled
+ const active=db.helpLevel===i;
+
+ q('help'+i).classList.toggle(
+ 'active',active
  );
 
- q('help').setAttribute(
- 'aria-pressed',
- String(db.helpEnabled)
+ q('help'+i).setAttribute(
+ 'aria-pressed',String(active)
  );
+
+ }
 
  q('helpBar').hidden=editing;
 
  q('legend').hidden=
- editing||!db.helpEnabled;
+ editing||db.helpLevel!==2;
+
+ q('hint').hidden=
+ editing||db.helpLevel!==2;
 
  buttons();
 
 }
 
-q('help').onclick=()=>{
+function setHelpLevel(level){
 
  if(busy||editing)return;
 
- db.helpEnabled=!db.helpEnabled;
+ db.helpLevel=level;
+
+ // Kompatibilität mit älteren Versionen
+
+ db.helpEnabled=level!==0;
 
  clearHint();
 
@@ -687,7 +711,11 @@ q('help').onclick=()=>{
 
  save();
 
-};
+}
+
+q('help0').onclick=()=>setHelpLevel(0);
+q('help1').onclick=()=>setHelpLevel(1);
+q('help2').onclick=()=>setHelpLevel(2);
 
 // MÖGLICHE ZAHLEN JE FELD
 
@@ -794,7 +822,7 @@ function analyze(values=g.values){
 
 }
 
-// NEU: WIDERSPRÜCHE EINDEUTIG IDENTIFIZIEREN
+// WIDERSPRÜCHE IDENTIFIZIEREN
 
 function errorKeys(a){
 
@@ -830,7 +858,7 @@ function errorKeys(a){
 
 }
 
-// NEU: URSPRUNG IM UNDO-VERLAUF SUCHEN
+// URSPRUNG IM UNDO-VERLAUF SUCHEN
 
 function findOrigins(currentAnalysis){
 
@@ -879,9 +907,6 @@ function findOrigins(currentAnalysis){
 
  unresolved.delete(key);
 
- // Nur einzelne nachvollziehbare Eingaben
- // als Auslöser kennzeichnen.
-
  if(changes.length!==1)continue;
 
  const i=changes[0];
@@ -891,10 +916,6 @@ function findOrigins(currentAnalysis){
  if(after[i]==='0')continue;
 
  if(g.values[i]!==after[i])continue;
-
- // Gegenprobe:
- // Verschwindet der Widerspruch auch
- // im aktuellen Zustand ohne diese Zahl?
 
  const test=g.values.slice();
 
@@ -926,7 +947,7 @@ function findOrigins(currentAnalysis){
 
 }
 
-// NEU: BETROFFENE BEREICHE UMRANDEN
+// BETROFFENE BEREICHE UMRANDEN
 
 function outlineGroup(group){
 
@@ -1123,7 +1144,7 @@ function checkConflicts(a=analyze()){
 
 }
 
-// KANDIDATEN IM SPIELFELD
+// KANDIDATEN UND SPIELHILFEN
 
 function renderHelp(a,hasError){
 
@@ -1141,7 +1162,14 @@ function renderHelp(a,hasError){
 
  });
 
- if(editing||!db.helpEnabled)return;
+ // AUS: keine Kandidaten anzeigen
+
+ if(editing||db.helpLevel===0)return;
+
+ // Hilfe 1: nur Kandidaten
+ // Hilfe 2: Kandidaten und Hervorhebungen
+
+ const advanced=db.helpLevel===2;
 
  for(let i=0;i<81;i++){
 
@@ -1153,7 +1181,7 @@ function renderHelp(a,hasError){
 
  const forced=new Set();
 
- if(!hasError){
+ if(advanced&&!hasError){
 
  for(const u of a.unique){
 
@@ -1191,7 +1219,7 @@ function renderHelp(a,hasError){
 
  s.textContent=n;
 
- if(forced.has(n)){
+ if(advanced&&forced.has(n)){
 
  s.className='forced';
 
@@ -1209,11 +1237,11 @@ function renderHelp(a,hasError){
 
 }
 
-// TIPP-FUNKTION
+// TIPP-FUNKTION NUR BEI SPIELHILFE 2
 
 q('hint').onclick=()=>{
 
- if(busy||editing||!db.helpEnabled)return;
+ if(busy||editing||db.helpLevel!==2)return;
 
  clearHint();
 
@@ -1316,10 +1344,6 @@ function field(v,max,fn){
  clearHint();
 
  fn(e.value);
-
- // Verlauf zuerst speichern,
- // damit die neue Eingabe bereits
- // bei der Fehlerprüfung bekannt ist.
 
  record(old);
 

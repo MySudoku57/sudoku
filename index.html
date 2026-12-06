@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Sudoku">
-<title>Sudoku 3.0</title>
+<title>Sudoku 3.1</title>
 <link rel="icon" href="icon.png">
 <link rel="apple-touch-icon" href="icon.png">
 
@@ -30,7 +30,7 @@ button,select{
 }
 button{color:#1768df}
 button:disabled{opacity:.45}
-#delete{color:#b00020}
+#delete,#findError{color:#b00020}
 .helpChoice.active{
  background:#d5ebd6;
  color:#246b35;
@@ -103,13 +103,26 @@ button:disabled{opacity:.45}
  box-shadow:inset 0 0 0 3px #d00000;
  color:#a40000
 }
-.cell.conflict input,
-.cell.cause input{color:#a40000}
 .cell.uncertain{
  box-shadow:inset 0 0 0 2px #d99b24
 }
 .cell.hint{
  box-shadow:inset 0 0 0 3px #1768df
+}
+.cell.wrong{
+ background:#ffb5b5!important;
+ color:#a40000
+}
+.cell.firstWrong{
+ background:#ff9292!important;
+ box-shadow:inset 0 0 0 4px #850000!important;
+ color:#850000
+}
+.cell.conflict input,
+.cell.cause input,
+.cell.wrong input,
+.cell.firstWrong input{
+ color:#a40000
 }
 .cell input{
  position:relative;
@@ -196,11 +209,21 @@ input:focus{
  color:#245ab0;
  font-weight:600
 }
-#errors{
+#errors,#originText{
  color:#a40000;
  font-weight:600;
  white-space:pre-line;
  line-height:1.5
+}
+#originText{
+ border-left:3px solid #a40000;
+ padding:8px 12px;
+ background:#fff1f1
+}
+#originText.correct{
+ color:#246b35;
+ background:#edf6ed;
+ border-color:#246b35
 }
 #solved{
  color:#246b35;
@@ -288,7 +311,7 @@ input:focus{
 <body>
 <main>
 
-<h1>Sudoku 3.0</h1>
+<h1>Sudoku 3.1</h1>
 
 <div>
 <select id="games" aria-label="Gespeicherte Sudokus"></select>
@@ -299,9 +322,7 @@ input:focus{
 </div>
 
 <section id="generator" hidden>
-
 <label for="difficulty">Schwierigkeitsgrad</label>
-
 <select id="difficulty">
 <option value="1">Leicht</option>
 <option value="2" selected>Mittel</option>
@@ -309,12 +330,9 @@ input:focus{
 <option value="4">Experte</option>
 <option value="5">Extrem</option>
 </select>
-
 <button id="generate">Generieren</button>
 <button id="cancelGenerate">Abbrechen</button>
-
 <p id="generateProgress" role="status"></p>
-
 </section>
 
 <p id="difficultyLabel" hidden></p>
@@ -334,6 +352,11 @@ input:focus{
 <button id="hint" hidden>Tipp</button>
 </div>
 
+<div id="errorTools">
+<button id="findError">Fehlerursprung suchen</button>
+<button id="clearError" hidden>Markierungen entfernen</button>
+</div>
+
 <div id="legend" hidden>
 <span style="background:#e1f2df;padding:3px">Grün: eindeutiges Feld</span>
 <span style="background:#fff0bf;padding:3px">Gelb: eindeutige Position</span>
@@ -343,7 +366,6 @@ input:focus{
 <p id="hintText" hidden></p>
 
 <section id="photoPanel" hidden>
-
 <p>Die vier blauen Eckpunkte mit dem Finger oder Apple Pencil auf die äusseren Rasterecken ziehen.</p>
 
 <div id="photoView">
@@ -358,7 +380,6 @@ input:focus{
 <button id="corners">Ecken neu wählen</button>
 <button id="scan" disabled>Zahlen erkennen</button>
 <button id="cancelPhoto">Abbrechen</button>
-
 </section>
 
 <div id="confirm" hidden>
@@ -370,9 +391,9 @@ Alle eigenen Einträge und Notizen dieses Sudokus löschen?
 <p id="solved" hidden>Sudoku erfolgreich gelöst!</p>
 
 <p id="errors" role="status"></p>
+<p id="originText" role="status" hidden></p>
 
 <div class="review">
-
 <div id="reference" hidden>
 <p>Original – entzerrt</p>
 <img id="referenceImg" alt="Entzerrtes Original">
@@ -388,12 +409,10 @@ Alle eigenen Einträge und Notizen dieses Sudokus löschen?
 <div class="edge right" id="right"></div>
 <div class="edge bottom" id="bottom"></div>
 </div>
-
 </div>
 </div>
 
 <p id="status"></p>
-
 </main>
 
 <script>
@@ -402,6 +421,9 @@ Alle eigenen Einträge und Notizen dieses Sudokus löschen?
 const q=id=>document.getElementById(id);
 const digits='123456789';
 const empty='0'.repeat(81);
+const sequence=n=>Array.from(
+ {length:n},(_,i)=>i
+);
 
 const difficultyNames=[
  '',
@@ -434,6 +456,9 @@ let db={
 let busy=false;
 let generating=false;
 let generationCancelled=false;
+
+let errorSearchActive=false;
+let solutionCache=null;
 
 try{
  const x=JSON.parse(
@@ -499,7 +524,6 @@ function remember(){
  }
 
  }
-
 }
 
 function newGame(){
@@ -509,7 +533,6 @@ function newGame(){
  db.lastNumber=(db.lastNumber||0)+1;
 
  return fresh('Sudoku '+db.lastNumber);
-
 }
 
 function isEmpty(game){
@@ -521,7 +544,6 @@ function isEmpty(game){
  &&!game.reference
  &&!game.undoHistory.length
  &&!game.redoHistory.length;
-
 }
 
 remember();
@@ -559,27 +581,21 @@ for(let i=0;i<9;i++){
  type:'row',
  index:i,
  label:'Zeile '+(i+1),
- ids:Array.from(
- {length:9},(_,j)=>i*9+j
- )
+ ids:sequence(9).map(j=>i*9+j)
  });
 
  groups.push({
  type:'col',
  index:i,
  label:'Spalte '+(i+1),
- ids:Array.from(
- {length:9},(_,j)=>j*9+i
- )
+ ids:sequence(9).map(j=>j*9+i)
  });
 
  groups.push({
  type:'block',
  index:i,
  label:'Block '+(i+1),
- ids:Array.from(
- {length:9},
- (_,j)=>
+ ids:sequence(9).map(j=>
  (Math.floor(i/3)*3+
  Math.floor(j/3))*9+
  i%3*3+j%3
@@ -600,9 +616,8 @@ const blocks=groups.filter(
  x=>x.type==='block'
 );
 
-const cellGroups=Array.from(
- {length:81},
- (_,i)=>groups.filter(
+const cellGroups=sequence(81).map(
+ i=>groups.filter(
  group=>group.ids.includes(i)
  )
 );
@@ -625,7 +640,6 @@ function position(i){
 
  return 'Zeile '+(rowOf(i)+1)+
  ', Spalte '+(colOf(i)+1);
-
 }
 
 function groupName(group){
@@ -633,20 +647,13 @@ function groupName(group){
  if(group.type!=='block')return group.label;
 
  const names=[
- 'oben links',
- 'oben Mitte',
- 'oben rechts',
- 'Mitte links',
- 'Mitte',
- 'Mitte rechts',
- 'unten links',
- 'unten Mitte',
- 'unten rechts'
+ 'oben links','oben Mitte','oben rechts',
+ 'Mitte links','Mitte','Mitte rechts',
+ 'unten links','unten Mitte','unten rechts'
  ];
 
  return group.label+
  ' ('+names[group.index]+')';
-
 }
 
 // UNDO UND REDO
@@ -658,7 +665,6 @@ function snapshot(){
  notes:g.notes.slice(),
  uncertain:g.uncertain.slice()
  };
-
 }
 
 function buttons(){
@@ -676,6 +682,10 @@ function buttons(){
  q('hint').disabled=
  busy||editing||db.helpLevel!==2;
 
+ q('findError').disabled=busy||editing;
+
+ q('clearError').disabled=busy;
+
  for(const id of [
  'new','photo','generateOpen',
  'reset','delete','finish','games',
@@ -687,6 +697,8 @@ function buttons(){
  q('cancelGenerate').disabled=
  busy&&!generating;
 
+ q('scan').disabled=
+ busy||!validCorners();
 }
 
 function clearHint(){
@@ -696,7 +708,6 @@ function clearHint(){
 
  q('grid').querySelectorAll('.cell')
  .forEach(c=>c.classList.remove('hint'));
-
 }
 
 function record(old){
@@ -713,7 +724,6 @@ function record(old){
 
  buttons();
  save();
-
 }
 
 function restore(state){
@@ -734,7 +744,6 @@ function restore(state){
  clearHint();
  build();
  save();
-
 }
 
 q('undo').onclick=()=>{
@@ -744,7 +753,6 @@ q('undo').onclick=()=>{
  g.redoHistory.push(snapshot());
 
  restore(g.undoHistory.pop());
-
 };
 
 q('redo').onclick=()=>{
@@ -754,7 +762,6 @@ q('redo').onclick=()=>{
  g.undoHistory.push(snapshot());
 
  restore(g.redoHistory.pop());
-
 };
 
 // SPIELHILFEN
@@ -776,6 +783,7 @@ function helpButton(){
  }
 
  q('helpBar').hidden=editing;
+ q('errorTools').hidden=editing;
 
  q('legend').hidden=
  editing||db.helpLevel!==2;
@@ -784,7 +792,6 @@ function helpButton(){
  editing||db.helpLevel!==2;
 
  buttons();
-
 }
 
 function setHelpLevel(level){
@@ -798,7 +805,6 @@ function setHelpLevel(level){
  helpButton();
  update();
  save();
-
 }
 
 q('help0').onclick=()=>setHelpLevel(0);
@@ -818,14 +824,12 @@ function getCandidates(i,values=g.values){
  return [...digits].filter(
  n=>!used.has(n)
  );
-
 }
 
 function analyze(values=g.values){
 
- const candidates=Array.from(
- {length:81},
- (_,i)=>getCandidates(i,values)
+ const candidates=sequence(81).map(
+ i=>getCandidates(i,values)
  );
 
  const singles=[];
@@ -867,7 +871,6 @@ function analyze(values=g.values){
  });
 
  continue;
-
  }
 
  if(hits.length===1)continue;
@@ -898,7 +901,6 @@ function analyze(values=g.values){
  candidates,singles,unique,
  dead,blocked,duplicates
  };
-
 }
 
 function errorKeys(a){
@@ -924,10 +926,9 @@ function errorKeys(a){
  }
 
  return keys;
-
 }
 
-// FEHLERURSPRUNG
+// AUTOMATISCHE WIDERSPRUCHSANALYSE
 
 function findOrigins(currentAnalysis){
 
@@ -1005,7 +1006,6 @@ function findOrigins(currentAnalysis){
  }
 
  return [...found.values()];
-
 }
 
 function outlineGroup(group){
@@ -1045,7 +1045,6 @@ function outlineGroup(group){
  el.style.width=(width*100/9)+'%';
 
  q('grid').append(el);
-
 }
 
 function checkConflicts(a=analyze()){
@@ -1160,7 +1159,7 @@ function checkConflicts(a=analyze()){
 
  });
 
- if(hasError&&!editing){
+ if(hasError&&!editing&&!errorSearchActive){
 
  const origins=findOrigins(a);
 
@@ -1171,7 +1170,7 @@ function checkConflicts(a=analyze()){
  cells[origin.i]?.classList.add('cause');
 
  messages.push(
- 'Auslösende Eingabe laut Verlauf: '+
+ 'Auslöser des Widerspruchs laut Verlauf: '+
  'Zahl '+origin.n+' in '+
  position(origin.i)+'.'
  );
@@ -1195,7 +1194,6 @@ function checkConflicts(a=analyze()){
  editing||complete.size!==9||hasError;
 
  return hasError;
-
 }
 
 // SPIELHILFE 1 UND 2
@@ -1276,7 +1274,6 @@ function renderHelp(a,hasError){
  c.prepend(mini);
 
  }
-
 }
 
 q('hint').onclick=()=>{
@@ -1295,7 +1292,16 @@ q('hint').onclick=()=>{
  'Zuerst die rot markierten Widersprüche korrigieren.';
 
  return;
+ }
 
+ if(errorSearchActive&&
+ solutionCache?.solution&&
+ wrongEntries(solutionCache.solution).length){
+
+ q('hintText').textContent=
+ 'Zuerst die nachweislich falschen Eingaben korrigieren.';
+
+ return;
  }
 
  const cells=q('grid')
@@ -1312,7 +1318,6 @@ q('hint').onclick=()=>{
  ': Nur die Zahl '+h.n+' ist möglich.';
 
  return;
-
  }
 
  if(a.unique.length){
@@ -1328,14 +1333,12 @@ q('hint').onclick=()=>{
  ' nur an dieser Position stehen.';
 
  return;
-
  }
 
  q('hintText').textContent=
  g.values.every(n=>n!=='0')
  ?'Das Sudoku ist vollständig.'
  :'Kein einfacher eindeutiger Spielzug gefunden. Weiterführende Lösungsstrategien sind erforderlich.';
-
 };
 
 // SPIELFELD
@@ -1349,7 +1352,6 @@ function menu(){
  );
 
  q('games').value=db.index;
-
 }
 
 function field(v,max,fn){
@@ -1386,7 +1388,6 @@ function field(v,max,fn){
  };
 
  return e;
-
 }
 
 function build(){
@@ -1487,7 +1488,6 @@ function build(){
 
  update();
  helpButton();
-
 }
 
 function update(){
@@ -1496,8 +1496,8 @@ function update(){
 
  const row=g.values.slice(i*9,i*9+9);
 
- const col=Array.from(
- {length:9},(_,r)=>g.values[r*9+i]
+ const col=sequence(9).map(
+ r=>g.values[r*9+i]
  );
 
  q('right').children[i].textContent=
@@ -1518,14 +1518,21 @@ function update(){
 
  renderHelp(a,bad);
 
- return bad;
+ renderErrorSearch();
 
+ return bad;
 }
 
 function refresh(){
 
  g=db.games[db.index];
  editing=!!g.draft;
+
+ errorSearchActive=false;
+ solutionCache=null;
+
+ q('originText').hidden=true;
+ q('clearError').hidden=true;
 
  q('finish').hidden=!editing;
  q('confirm').hidden=true;
@@ -1553,7 +1560,6 @@ function refresh(){
  :'Erweiterte Fehlerkontrolle aktiv.';
 
  save();
-
 }
 
 q('new').onclick=()=>{
@@ -1574,7 +1580,6 @@ q('new').onclick=()=>{
  db.games[i].draft=true;
 
  refresh();
-
 };
 
 q('finish').onclick=()=>{
@@ -1587,7 +1592,6 @@ q('finish').onclick=()=>{
  'Bitte zuerst Originalzahlen eingeben.';
 
  return;
-
  }
 
  g.original=g.values.slice();
@@ -1599,7 +1603,6 @@ q('finish').onclick=()=>{
  delete g.reference;
 
  refresh();
-
 };
 
 q('games').onchange=()=>{
@@ -1612,19 +1615,16 @@ q('games').onchange=()=>{
  db.index=Number(q('games').value);
 
  refresh();
-
 };
 
 q('reset').onclick=()=>{
 
  if(!busy)q('confirm').hidden=false;
-
 };
 
 q('no').onclick=()=>{
 
  q('confirm').hidden=true;
-
 };
 
 q('yes').onclick=()=>{
@@ -1639,7 +1639,6 @@ q('yes').onclick=()=>{
 
  record(old);
  refresh();
-
 };
 
 q('delete').onclick=()=>{
@@ -1666,20 +1665,14 @@ q('delete').onclick=()=>{
  refresh();
 
  q('status').textContent='Sudoku gelöscht.';
-
 };
 
-// ====================================
-// SUDOKU-GENERATOR VERSION 3.0
-// ====================================
+// MATHEMATISCHER SOLVER
 
 const FULL=511;
-
 const bit=n=>1<<(n-1);
 
-const popCount=Array.from(
- {length:512},
- (_,m)=>{
+const popCount=sequence(512).map(m=>{
 
  let count=0;
 
@@ -1689,81 +1682,14 @@ const popCount=Array.from(
  }
 
  return count;
-
- }
-);
+});
 
 const bitNumber=m=>
  32-Math.clz32(m);
 
-function shuffle(array){
-
- const a=array.slice();
-
- for(let i=a.length-1;i>0;i--){
-
- const j=Math.floor(
- Math.random()*(i+1)
- );
-
- [a[i],a[j]]=[a[j],a[i]];
-
- }
-
- return a;
-
-}
-
-const sequence=n=>
- Array.from({length:n},(_,i)=>i);
-
-// VOLLSTÄNDIGES GÜLTIGES SUDOKU
-
-function randomSolution(){
-
- const rowOrder=shuffle([0,1,2])
- .flatMap(b=>
- shuffle([0,1,2]).map(r=>b*3+r)
- );
-
- const colOrder=shuffle([0,1,2])
- .flatMap(b=>
- shuffle([0,1,2]).map(c=>b*3+c)
- );
-
- const numbers=shuffle(
- [1,2,3,4,5,6,7,8,9]
- );
-
- const board=[];
-
- for(const r of rowOrder)
- for(const c of colOrder){
-
- board.push(
- numbers[
- (r*3+Math.floor(r/3)+c)%9
- ]
- );
-
- }
-
- if(Math.random()<.5){
-
- return sequence(81).map(
- i=>board[colOf(i)*9+rowOf(i)]
- );
-
- }
-
- return board;
-
-}
-
-// MATHEMATISCHE EINDEUTIGKEIT
-// Suche endet nach zwei Lösungen.
-
-function countSolutions(input,limit=2){
+function countSolutions(
+ input,limit=2,maxNodes=250000
+ ){
 
  const board=input.map(Number);
 
@@ -1774,6 +1700,7 @@ function countSolutions(input,limit=2){
  let count=0;
  let nodes=0;
  let aborted=false;
+ let solution=null;
 
  for(let i=0;i<81;i++){
 
@@ -1781,13 +1708,27 @@ function countSolutions(input,limit=2){
 
  if(!n)continue;
 
+ if(!Number.isInteger(n)||n<1||n>9){
+
+ return {
+ count:0,nodes,
+ aborted:false,solution:null
+ };
+
+ }
+
  const m=bit(n);
  const r=rowOf(i);
  const c=colOf(i);
  const b=blockOf(i);
 
  if((rm[r]|cm[c]|bm[b])&m){
- return {count:0,nodes,aborted:false};
+
+ return {
+ count:0,nodes,
+ aborted:false,solution:null
+ };
+
  }
 
  rm[r]|=m;
@@ -1802,7 +1743,7 @@ function countSolutions(input,limit=2){
 
  nodes++;
 
- if(nodes>250000){
+ if(nodes>maxNodes){
 
  aborted=true;
  return;
@@ -1842,8 +1783,12 @@ function countSolutions(input,limit=2){
  if(best<0){
 
  count++;
- return;
 
+ if(count===1){
+ solution=board.map(String);
+ }
+
+ return;
  }
 
  const r=rowOf(best);
@@ -1878,8 +1823,373 @@ function countSolutions(input,limit=2){
 
  search();
 
- return {count,nodes,aborted};
+ return {
+ count,nodes,aborted,solution
+ };
+}
 
+// ====================================
+// NEU IN 3.1: TATSÄCHLICHE FEHLER
+// ====================================
+
+function wrongEntries(solution){
+
+ const wrong=[];
+
+ for(let i=0;i<81;i++){
+
+ if(g.original[i]!=='0')continue;
+ if(g.values[i]==='0')continue;
+
+ if(g.values[i]!==solution[i]){
+
+ wrong.push({
+ i,n:g.values[i]
+ });
+
+ }
+
+ }
+
+ return wrong;
+}
+
+// Zeitpunkt der aktuell bestehenden
+// falschen Eingabe ermitteln.
+
+function firstWrongEntry(wrong){
+
+ if(!wrong.length)return null;
+
+ const history=g.undoHistory;
+
+ if(!history.length)return null;
+
+ if(history.some(s=>
+ !Array.isArray(s?.values)||
+ s.values.length!==81
+ ))return null;
+
+ const states=history.map(
+ s=>s.values.map(String)
+ );
+
+ states.push(g.values.slice());
+
+ const dated=[];
+
+ for(const w of wrong){
+
+ let k=states.length-1;
+
+ // Rückwärts bis zur letzten Änderung
+ // dieser konkreten falschen Zahl.
+
+ while(
+ k>0&&
+ states[k-1][w.i]===w.n
+ ){
+ k--;
+ }
+
+ // Eingabe war bereits im ältesten
+ // gespeicherten Zustand vorhanden.
+
+ if(k===0)return null;
+
+ dated.push({
+ i:w.i,
+ n:w.n,
+ step:k
+ });
+
+ }
+
+ dated.sort(
+ (a,b)=>a.step-b.step
+ );
+
+ // Mehrere gleichzeitige Änderungen
+ // erlauben keine eindeutige Reihenfolge.
+
+ if(
+ dated.length>1&&
+ dated[0].step===dated[1].step
+ )return null;
+
+ return dated[0];
+}
+
+function renderErrorSearch(){
+
+ const cells=q('grid')
+ .querySelectorAll('.cell');
+
+ cells.forEach(c=>{
+
+ c.classList.remove(
+ 'wrong','firstWrong'
+ );
+
+ });
+
+ q('originText').hidden=true;
+ q('clearError').hidden=true;
+
+ if(editing||!errorSearchActive)return;
+
+ q('originText').hidden=false;
+ q('clearError').hidden=false;
+
+ q('originText').classList.remove(
+ 'correct'
+ );
+
+ const result=solutionCache;
+
+ if(!result){
+
+ q('originText').textContent=
+ 'Die Originalzahlen werden geprüft …';
+
+ return;
+ }
+
+ if(result.aborted){
+
+ q('originText').textContent=
+ 'Die Eindeutigkeit konnte innerhalb des Rechenlimits nicht bestätigt werden. Es werden keine Eingaben als falsch markiert.';
+
+ return;
+ }
+
+ if(result.count===0){
+
+ q('originText').textContent=
+ 'Die Originalzahlen ergeben kein lösbares Sudoku. Bitte die Originalvorlage überprüfen.';
+
+ return;
+ }
+
+ if(result.count!==1){
+
+ q('originText').textContent=
+ 'Die Originalzahlen erlauben mehrere Lösungen. Eine eindeutige Fehlerzuordnung ist deshalb nicht möglich.';
+
+ return;
+ }
+
+ const wrong=wrongEntries(
+ result.solution
+ );
+
+ if(!wrong.length){
+
+ q('originText').classList.add(
+ 'correct'
+ );
+
+ q('originText').textContent=
+ 'Alle bisher eingesetzten Zahlen sind korrekt.';
+
+ return;
+ }
+
+ const first=firstWrongEntry(wrong);
+
+ const messages=[];
+
+ messages.push(
+ wrong.length===1
+ ?'Eine nachweislich falsche Eingabe gefunden.'
+ :wrong.length+
+ ' nachweislich falsche Eingaben gefunden.'
+ );
+
+ for(const w of wrong){
+
+ cells[w.i]?.classList.add('wrong');
+
+ messages.push(
+ position(w.i)+
+ ': Zahl '+w.n+' ist falsch.'
+ );
+
+ }
+
+ if(first){
+
+ cells[first.i]?.classList.add(
+ 'firstWrong'
+ );
+
+ messages.push('');
+
+ messages.push(
+ 'Älteste noch bestehende falsche Eingabe: '+
+ 'Zahl '+first.n+' in '+
+ position(first.i)+'.'
+ );
+
+ messages.push(
+ 'Dieses Feld ist dunkelrot umrandet.'
+ );
+
+ }else{
+
+ messages.push('');
+
+ messages.push(
+ 'Die zeitlich erste falsche Eingabe ist anhand des gespeicherten Verlaufs nicht eindeutig feststellbar.'
+ );
+
+ }
+
+ q('originText').textContent=
+ messages.join('\n');
+}
+
+const pause=ms=>
+ new Promise(resolve=>setTimeout(resolve,ms));
+
+q('findError').onclick=async()=>{
+
+ if(busy||editing)return;
+
+ clearHint();
+
+ errorSearchActive=true;
+
+ busy=true;
+
+ buttons();
+
+ q('originText').hidden=false;
+
+ q('originText').classList.remove(
+ 'correct'
+ );
+
+ q('originText').textContent=
+ 'Originalzahlen werden mathematisch geprüft …';
+
+ await pause(20);
+
+ try{
+
+ const key=g.original.join('');
+
+ if(
+ !solutionCache||
+ solutionCache.key!==key||
+ solutionCache.aborted
+ ){
+
+ const result=countSolutions(
+ g.original,2,2000000
+ );
+
+ solutionCache={
+ ...result,
+ key
+ };
+
+ }
+
+ update();
+
+ }catch(e){
+
+ errorSearchActive=false;
+ solutionCache=null;
+
+ q('originText').hidden=false;
+
+ q('originText').textContent=
+ 'Fehlersuche fehlgeschlagen: '+e.message;
+
+ q('clearError').hidden=false;
+
+ }finally{
+
+ busy=false;
+ buttons();
+
+ }
+
+};
+
+q('clearError').onclick=()=>{
+
+ if(busy)return;
+
+ errorSearchActive=false;
+
+ q('originText').hidden=true;
+ q('clearError').hidden=true;
+
+ update();
+};
+
+// ====================================
+// SUDOKU-GENERATOR
+// ====================================
+
+function shuffle(array){
+
+ const a=array.slice();
+
+ for(let i=a.length-1;i>0;i--){
+
+ const j=Math.floor(
+ Math.random()*(i+1)
+ );
+
+ [a[i],a[j]]=[a[j],a[i]];
+
+ }
+
+ return a;
+}
+
+function randomSolution(){
+
+ const rowOrder=shuffle([0,1,2])
+ .flatMap(b=>
+ shuffle([0,1,2]).map(r=>b*3+r)
+ );
+
+ const colOrder=shuffle([0,1,2])
+ .flatMap(b=>
+ shuffle([0,1,2]).map(c=>b*3+c)
+ );
+
+ const numbers=shuffle(
+ [1,2,3,4,5,6,7,8,9]
+ );
+
+ const board=[];
+
+ for(const r of rowOrder)
+ for(const c of colOrder){
+
+ board.push(
+ numbers[
+ (r*3+Math.floor(r/3)+c)%9
+ ]
+ );
+
+ }
+
+ if(Math.random()<.5){
+
+ return sequence(81).map(
+ i=>board[colOf(i)*9+rowOf(i)]
+ );
+
+ }
+
+ return board;
 }
 
 // LOGISCHE SCHWIERIGKEITSANALYSE
@@ -1950,8 +2260,6 @@ function ratePuzzle(input){
  );
 
  }
-
- // Stufe 3: Block-Zeilen-Interaktion
 
  function lockedCandidates(){
 
@@ -2027,10 +2335,7 @@ function ratePuzzle(input){
  }
 
  return false;
-
  }
-
- // Stufe 3: Offene Zahlenpaare
 
  function nakedPairs(){
 
@@ -2076,10 +2381,7 @@ function ratePuzzle(input){
  }
 
  return false;
-
  }
-
- // Stufe 4: Verdeckte Zahlenpaare
 
  function hiddenPairs(){
 
@@ -2118,10 +2420,7 @@ function ratePuzzle(input){
  }
 
  return false;
-
  }
-
- // Stufe 4: X-Wing
 
  function xWing(){
 
@@ -2178,7 +2477,6 @@ function ratePuzzle(input){
  }
 
  return false;
-
  }
 
  for(let step=0;step<1000;step++){
@@ -2207,8 +2505,6 @@ function ratePuzzle(input){
 
  }
 
- // Stufe 1: Eindeutiges Feld
-
  let found=-1;
 
  for(let i=0;i<81;i++){
@@ -2230,8 +2526,6 @@ function ratePuzzle(input){
  continue;
 
  }
-
- // Stufe 2: Eindeutige Position
 
  let hidden=null;
 
@@ -2267,8 +2561,6 @@ function ratePuzzle(input){
 
  }
 
- // Stufe 3: Ausschlussverfahren
-
  if(lockedCandidates()){
 
  highest=Math.max(highest,3);
@@ -2286,8 +2578,6 @@ function ratePuzzle(input){
  continue;
 
  }
-
- // Stufe 4: Fortgeschritten
 
  if(hiddenPairs()){
 
@@ -2307,9 +2597,6 @@ function ratePuzzle(input){
 
  }
 
- // Stufe 5: Mit den implementierten
- // Strategien nicht vollständig lösbar.
-
  return {
  level:5,
  stats,
@@ -2325,13 +2612,9 @@ function ratePuzzle(input){
  solved:false,
  remaining:board.filter(n=>!n).length
  };
-
 }
 
 // GENERIERUNG
-
-const pause=ms=>
- new Promise(resolve=>setTimeout(resolve,ms));
 
 q('generateOpen').onclick=()=>{
 
@@ -2343,7 +2626,6 @@ q('generateOpen').onclick=()=>{
  q('photoPanel').hidden=true;
 
  q('generateProgress').textContent='';
-
 };
 
 q('cancelGenerate').onclick=()=>{
@@ -2360,7 +2642,6 @@ q('cancelGenerate').onclick=()=>{
  q('generator').hidden=true;
 
  }
-
 };
 
 q('generate').onclick=async()=>{
@@ -2474,7 +2755,6 @@ q('generate').onclick=async()=>{
  'Generierung abgebrochen.';
 
  return;
-
  }
 
  if(!result){
@@ -2483,11 +2763,7 @@ q('generate').onclick=async()=>{
  'Kein Sudoku der gewünschten Stufe innerhalb der Suchzeit gefunden. Bitte nochmals versuchen.';
 
  return;
-
  }
-
- // Abschliessende unabhängige Prüfung
- // der eindeutigen Lösung.
 
  const verification=countSolutions(
  result.puzzle,2
@@ -2512,7 +2788,6 @@ q('generate').onclick=async()=>{
  game.values=game.original.slice();
  game.draft=false;
  game.difficulty=wanted;
-
  game.rating=result.rating.stats;
 
  const emptyIndex=db.games.findIndex(
@@ -2593,7 +2868,6 @@ function validCorners(){
  }
 
  return true;
-
 }
 
 function paintCorners(){
@@ -2648,7 +2922,6 @@ function paintCorners(){
 
  q('scan').disabled=
  busy||!validCorners();
-
 }
 
 function pointerPosition(e){
@@ -2666,7 +2939,6 @@ function pointerPosition(e){
  ))
 
  ];
-
 }
 
 function showLoupe(p){
@@ -2717,7 +2989,6 @@ function showLoupe(p){
  loupe.style.top=top+'px';
 
  loupe.hidden=false;
-
 }
 
 crop.onpointerdown=e=>{
@@ -2771,7 +3042,6 @@ crop.onpointerdown=e=>{
 
  paintCorners();
  showLoupe(corners[dragging]);
-
 };
 
 crop.onpointermove=e=>{
@@ -2801,7 +3071,6 @@ crop.onpointermove=e=>{
  paintCorners();
 
  showLoupe(corners[dragging]);
-
 };
 
 function endDrag(e){
@@ -2821,7 +3090,6 @@ function endDrag(e){
  validCorners()
  ?'Ecken kontrollieren. Danach Zahlen erkennen.'
  :'Ecken im Uhrzeigersinn wählen: oben links, oben rechts, unten rechts, unten links.';
-
 }
 
 crop.onpointerup=endDrag;
@@ -2837,7 +3105,6 @@ q('photo').onclick=()=>{
  q('file').click();
 
  }
-
 };
 
 q('file').onchange=()=>{
@@ -2876,7 +3143,6 @@ q('file').onchange=()=>{
  pic.src=url;
 
  q('file').value='';
-
 };
 
 q('corners').onclick=()=>{
@@ -2893,7 +3159,6 @@ q('corners').onclick=()=>{
 
  q('progress').textContent=
  'Vier Ecken wählen: oben links, oben rechts, unten rechts, unten links.';
-
 };
 
 q('cancelPhoto').onclick=()=>{
@@ -2904,7 +3169,6 @@ q('cancelPhoto').onclick=()=>{
  loupe.hidden=true;
 
  }
-
 };
 
 if(window.ResizeObserver){
@@ -2941,7 +3205,6 @@ async function loadOCR(){
  document.head.append(script);
 
  });
-
 }
 
 // AUTOMATISCHE RASTERERKENNUNG
@@ -3028,7 +3291,6 @@ function autoCorners(){
  }
 
  return out;
-
  }
 
  const H=runs(true);
@@ -3106,7 +3368,6 @@ function autoCorners(){
  }
 
  paintCorners();
-
 }
 
 q('autoCorners').onclick=autoCorners;
@@ -3144,7 +3405,6 @@ function warp(points,u,v){
  (d[1]*(1+h)-a[1])*v)/z
 
  ];
-
 }
 
 function rectify(){
@@ -3206,7 +3466,6 @@ function rectify(){
  dc.putImageData(im,0,0);
 
  return dst;
-
 }
 
 // SCHWARZE UND FARBIGE ZIFFERN
@@ -3393,7 +3652,6 @@ function prepare(rect,r,c,offset=0){
  }
 
  return tile;
-
 }
 
 // ZIFFERNSIGNATUREN
@@ -3451,11 +3709,9 @@ function signature(tile){
  0,0,32,32
  ).data;
 
- return Array.from(
- {length:1024},
- (_,i)=>1-data[i*4]/255
+ return sequence(1024).map(
+ i=>1-data[i*4]/255
  );
-
 }
 
 function distance(a,b){
@@ -3472,7 +3728,6 @@ function distance(a,b){
  }
 
  return u?d/u:1;
-
 }
 
 function makeTemplates(){
@@ -3513,7 +3768,6 @@ function makeTemplates(){
  }
 
  return out;
-
 }
 
 // GEOMETRISCHE ERKENNUNG DER 8
@@ -3589,7 +3843,6 @@ function countHoles(tile){
  }
 
  return holes;
-
 }
 
 function matchTemplates(shape,templates){
@@ -3608,7 +3861,6 @@ function matchTemplates(shape,templates){
 
  return Object.entries(scores)
  .sort((a,b)=>a[1]-b[1]);
-
 }
 
 async function recognizeCell(
@@ -3745,7 +3997,6 @@ async function recognizeCell(
  return {
  n,confidence,shape,ambiguous
  };
-
 }
 
 // FOTO ERKENNEN
